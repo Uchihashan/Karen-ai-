@@ -18,17 +18,20 @@ class HandGestureAnalyzer(
         try {
             val mediaImage: Image = imageProxy.image ?: return
             val mpImage = MediaImageBuilder(mediaImage).setRotation(imageProxy.imageInfo.rotationDegrees).build()
-            val result = landmarker.detectForVideo(mpImage, System.currentTimeMillis())
-            val gesture = classify(result)
-            val now = System.currentTimeMillis()
-            if (gesture.isEmpty()) {
-                lastGesture = ""
-            } else if (gesture != lastGesture && now - lastEmitAt > 650L) {
-                lastGesture = gesture
-                lastEmitAt = now
-                onGesture(gesture)
+            try {
+                val result = landmarker.detectForVideo(mpImage, System.currentTimeMillis())
+                val gesture = classify(result)
+                val now = System.currentTimeMillis()
+                if (gesture.isEmpty()) {
+                    lastGesture = ""
+                } else if (gesture != lastGesture && now - lastEmitAt > 650L) {
+                    lastGesture = gesture
+                    lastEmitAt = now
+                    onGesture(gesture)
+                }
+            } finally {
+                mpImage.close()
             }
-            mpImage.close()
         } catch (_: Exception) {
             // Frames may be dropped while the device is busy.
         } finally {
