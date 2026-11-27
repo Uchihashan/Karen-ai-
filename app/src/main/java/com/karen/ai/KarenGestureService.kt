@@ -184,7 +184,6 @@ class KarenGestureService : LifecycleService() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
 
     companion object {
         const val ACTION_STOP = "com.karen.ai.STOP_GESTURES"
