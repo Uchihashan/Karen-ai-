@@ -10,8 +10,15 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 
 class HandGestureAnalyzer(
     private val landmarker: HandLandmarker,
-    private val onGesture: (String) -> Unit
+    private val onGesture: (String) -> Unit,
+    initialCustomTemplates: Map<String, FloatArray> = emptyMap(),
+    private val onPose: ((FloatArray) -> Unit)? = null
 ) : ImageAnalysis.Analyzer {
+    @Volatile private var customTemplates: Map<String, FloatArray> = initialCustomTemplates
+
+    fun updateCustomTemplates(templates: Map<String, FloatArray>) {
+        customTemplates = templates
+    }
     private var lastGesture = ""
     private var lastEmitAt = 0L
 
@@ -49,6 +56,9 @@ class HandGestureAnalyzer(
         if (hands.isEmpty()) return ""
         val p = hands[0]
         if (p.size < 21) return ""
+        val pose = poseVector(p)
+        onPose?.invoke(pose)
+        matchCustomPose(pose)?.let { return "CUSTOM_$it" }
         fun up(tip: Int, pip: Int) = p[tip].y() < p[pip].y()
         val index = up(8, 6)
         val middle = up(12, 10)
@@ -72,6 +82,39 @@ class HandGestureAnalyzer(
             thumbDown && !index && !middle && !ring && !pinky -> "THUMBS_DOWN"
             else -> ""
         }
+    }
+
+    private fun poseVector(points: List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>): FloatArray {
+        val originX = points[0].x()
+        val originY = points[0].y()
+        val dx = points[9].x() - originX
+        val dy = points[9].y() - originY
+        val scale = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(0.05f)
+        val vector = FloatArray(42)
+        for (index in 0 until 21) {
+            vector[index * 2] = (points[index].x() - originX) / scale
+            vector[index * 2 + 1] = (points[index].y() - originY) / scale
+        }
+        return vector
+    }
+
+    private fun matchCustomPose(pose: FloatArray): String? {
+        var bestName: String? = null
+        var bestDistance = 0.30f
+        for ((name, template) in customTemplates) {
+            if (template.size != pose.size) continue
+            var sum = 0f
+            for (index in pose.indices) {
+                val delta = pose[index] - template[index]
+                sum += delta * delta
+            }
+            val distance = kotlin.math.sqrt(sum / pose.size)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestName = name
+            }
+        }
+        return bestName
     }
 
     companion object {
