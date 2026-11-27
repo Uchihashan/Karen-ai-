@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-        panel.addView(label("OPTIONAL VOICE PASSPHRASE", 20f))
+        panel.addView(label("VOICE PASSPHRASE FOR WAKE CONTROL", 20f))
         currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(currentPassphrase)
         passphrase = EditText(this).apply { hint = "New private unlock phrase"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
@@ -292,6 +292,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun askWakeListening() {
+        if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set a voice passphrase first. Background wake commands stay locked until it is enrolled."); return }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
         val requested = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.RECORD_AUDIO)
@@ -301,6 +302,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startWakeListening() {
+        if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set a voice passphrase before enabling wake listening."); return }
         val locale = when (language.selectedItemPosition) { 0 -> "ta-LK"; 1 -> "ta-IN"; else -> "en-US" }
         prefs().edit().putString("voice_locale", locale).apply()
         try {
@@ -318,6 +320,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun askFullControlMode() {
+        if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set your voice passphrase before starting full Control Mode."); return }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available on this phone."); return }
         val requested = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.CAMERA)
