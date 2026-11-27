@@ -2,60 +2,283 @@ package com.karen.ai
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.provider.Settings
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.view.View
+import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.*
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerOptions
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.util.Locale
+import java.util.concurrent.Executors
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        status.text = "Permission status updated. Enable Accessibility separately for phone controls."
+    private lateinit var gestureText: TextView
+    private lateinit var preview: PreviewView
+    private lateinit var mapping: Spinner
+    private lateinit var language: Spinner
+    private lateinit var passphrase: EditText
+    private val cameraExecutor = Executors.newSingleThreadExecutor()
+    private var provider: ProcessCameraProvider? = null
+    private var tracker: HandLandmarker? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var active = false
+    private var currentGesture = ""
+    private var unlockedUntil = 0L
+    private var pending = ""
+
+    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        when (pending) {
+            "camera" -> if (result[Manifest.permission.CAMERA] == true) startTracking() else setStatus("Camera permission denied.")
+            "voice" -> if (result[Manifest.permission.RECORD_AUDIO] == true) listen() else setStatus("Microphone permission denied.")
+        }
+        pending = ""
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 64, 40, 40)
-        }
-        val heading = TextView(this).apply { text = "KAREN AI"; textSize = 32f }
-        val subtitle = TextView(this).apply { text = "Your personal assistant"; textSize = 18f }
-        status = TextView(this).apply { text = "Control Mode is OFF. Camera and microphone are not active."; textSize = 16f }
-        val permissions = Button(this).apply {
-            text = "Grant permissions"
-            setOnClickListener {
-                val requested = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-                if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-                permissionLauncher.launch(requested.toTypedArray())
+        tts = TextToSpeech(this, this)
+        buildUi()
+    }
+
+    private fun buildUi() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 32, 28, 32) }
+        fun label(s: String, size: Float = 16f) = TextView(this).apply { text = s; textSize = size; setPadding(0, 12, 0, 8) }
+        fun button(s: String, click: () -> Unit) = Button(this).apply { text = s; setOnClickListener { click() } }
+        panel.addView(label("KAREN AI", 32f))
+        panel.addView(label("Tamil • Tanglish • English assistant"))
+        status = label("Control Mode OFF. Camera and microphone are inactive.")
+        panel.addView(status)
+        panel.addView(label("HAND GESTURE CONTROL", 20f))
+        preview = PreviewView(this).apply { visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(230)) }
+        panel.addView(preview)
+        gestureText = label("Detected gesture: none")
+        panel.addView(gestureText)
+        panel.addView(button("Start hand tracking") { askCamera() })
+        panel.addView(button("Stop hand tracking") { stopTracking() })
+        panel.addView(label("Teach / change gesture action", 20f))
+        mapping = Spinner(this)
+        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause"))
+        panel.addView(mapping)
+        panel.addView(button("Save action for current gesture") { saveMapping() })
+        panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up", 13f))
+        panel.addView(label("VOICE COMMANDS", 20f))
+        language = Spinner(this)
+        language.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Tamil (Sri Lanka)", "Tamil (India)", "English / Tanglish"))
+        panel.addView(language)
+        panel.addView(button("Speak a command") { askMicrophone() })
+        panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+        panel.addView(label("OPTIONAL VOICE PASSPHRASE", 20f))
+        passphrase = EditText(this).apply { hint = "Private unlock phrase"; singleLine = true }
+        panel.addView(passphrase)
+        panel.addView(button("Save passphrase on this phone") {
+            val value = passphrase.text.toString().trim().lowercase()
+            if (value.length < 4) setStatus("Passphrase must contain at least four characters.")
+            else { prefs().edit().putString("passphrase", value).apply(); setStatus("Saved. Speak this phrase to unlock commands for two minutes.") }
+        })
+        panel.addView(label("Security: this is a spoken passphrase, not biometric voice recognition. A recording or cloned voice may imitate it.", 12f))
+        panel.addView(label("Privacy: camera runs only while hand tracking is active in this app. No video is saved or uploaded.", 12f))
+        setContentView(ScrollView(this).apply { addView(panel) })
+    }
+
+    private fun askCamera() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking()
+        else { pending = "camera"; permissionRequest.launch(arrayOf(Manifest.permission.CAMERA)) }
+    }
+
+    private fun startTracking() {
+        if (active) return
+        preview.visibility = View.VISIBLE
+        setStatus("Downloading hand-tracking model if needed...")
+        cameraExecutor.execute {
+            try {
+                val file = File(filesDir, "hand_landmarker.task")
+                if (!file.exists() || file.length() < 100_000) {
+                    val conn = URL(HandGestureAnalyzer.MODEL_URL).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 15000; conn.readTimeout = 30000
+                    conn.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                    conn.disconnect()
+                }
+                val base = BaseOptions.builder().setModelAssetBuffer(ByteBuffer.wrap(file.readBytes())).build()
+                val options = HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
+                    .setNumHands(1).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.55f)
+                    .setMinTrackingConfidence(0.55f).build()
+                val model = HandLandmarker.createFromOptions(this, options)
+                runOnUiThread { tracker?.close(); tracker = model; bindCamera(model) }
+            } catch (e: Exception) {
+                runOnUiThread { preview.visibility = View.GONE; setStatus("Hand tracking setup failed: ${e.message ?: "check internet"}") }
             }
         }
-        val accessibility = Button(this).apply {
-            text = "Set up phone controls"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }
-        val start = Button(this).apply {
-            text = "Start Control Mode"
-            setOnClickListener {
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(Intent(this@MainActivity, KarenForegroundService::class.java))
-                else startService(Intent(this@MainActivity, KarenForegroundService::class.java))
-                status.text = "Control Mode service requested. Camera/voice features are not implemented yet."
+    }
+
+    private fun bindCamera(model: HandLandmarker) {
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                val cam = future.get(); provider = cam
+                val pv = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
+                val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                analysis.setAnalyzer(cameraExecutor, HandGestureAnalyzer(model) { g -> runOnUiThread { onGesture(g) } })
+                cam.unbindAll()
+                cam.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, pv, analysis)
+                active = true
+                setStatus("Hand tracking active. Show your hand to the front camera.")
+            } catch (e: Exception) { setStatus("Camera error: ${e.message ?: "unavailable"}") }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun onGesture(g: String) {
+        currentGesture = g
+        gestureText.text = "Detected: ${g.replace('_', ' ')}"
+        val action = prefs().getString("map_$g", defaultAction(g)) ?: return
+        perform(action, true)
+    }
+
+    private fun defaultAction(g: String): String? = when (g) {
+        "OPEN_PALM" -> "SCROLL_DOWN"
+        "FIST" -> "BACK"
+        "VICTORY" -> "HOME"
+        "POINT" -> "SCROLL_UP"
+        "THUMBS_UP" -> "VOLUME_UP"
+        else -> null
+    }
+
+    private fun saveMapping() {
+        if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE")[mapping.selectedItemPosition]
+        prefs().edit().putString("map_$currentGesture", action).apply()
+        setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
+    }
+
+    private fun stopTracking() {
+        provider?.unbindAll(); active = false; preview.visibility = View.GONE
+        gestureText.text = "Detected gesture: none"
+        setStatus("Hand tracking stopped. Camera is off.")
+    }
+
+    private fun askMicrophone() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
+        else { pending = "voice"; permissionRequest.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+    }
+
+    private fun listen() {
+        try {
+            recognizer?.destroy()
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { setStatus("Listening...") }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { setStatus("Processing...") }
+                    override fun onError(error: Int) { setStatus("Didn't catch that. Tap Speak a command and try again.") }
+                    override fun onResults(results: Bundle?) {
+                        val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (words.isNullOrBlank()) setStatus("No speech detected.") else handleSpeech(words)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val locale = when (language.selectedItemPosition) { 0 -> "ta-LK"; 1 -> "ta-IN"; else -> "en-US" }
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                }
+                sr.startListening(intent)
             }
+        } catch (e: Exception) { setStatus("Voice error: ${e.message ?: "try again"}") }
+    }
+
+    private fun handleSpeech(raw: String) {
+        val words = raw.lowercase().trim()
+        if (words.contains("hello karen") || words.contains("ஹலோ கரென்")) { setStatus("வணக்கம்! KAREN தயார்."); return }
+        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); setStatus("KAREN நிறுத்தப்பட்டது."); return }
+        val lock = prefs().getString("passphrase", "").orEmpty()
+        if (lock.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
+            if (words == lock) { unlockedUntil = System.currentTimeMillis() + 120000; setStatus("Unlocked for two minutes."); }
+            else setStatus("முதலில் உங்கள் voice passphrase சொல்லுங்கள்.")
+            return
         }
-        val stop = Button(this).apply {
-            text = "Stop Control Mode"
-            setOnClickListener {
-                stopService(Intent(this@MainActivity, KarenForegroundService::class.java))
-                status.text = "Control Mode is OFF."
+        val action = when {
+            listOf("scroll down", "swipe down", "keela scroll", "keela po", "கீழே போ", "கீழே scroll").any(words::contains) -> "SCROLL_DOWN"
+            listOf("scroll up", "swipe up", "mele scroll", "mele po", "மேலே போ", "மேலே scroll").any(words::contains) -> "SCROLL_UP"
+            listOf("go back", "back", "pinnadi", "திரும்பு", "பின்னால்").any(words::contains) -> "BACK"
+            listOf("go home", "home", "veetuku po", "முகப்பு", "வீட்டுக்கு போ").any(words::contains) -> "HOME"
+            listOf("volume up", "sound up", "volume kootu", "சத்தம் கூட்டு").any(words::contains) -> "VOLUME_UP"
+            listOf("volume down", "sound down", "volume kura", "சத்தம் குறை").any(words::contains) -> "VOLUME_DOWN"
+            listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
+            else -> null
+        }
+        if (action == null) setStatus("Command not recognized yet. Try Back, Home, Scroll, Volume, or Media.")
+        else perform(action, false)
+    }
+
+    private fun perform(action: String, gesture: Boolean) {
+        val service = KarenAccessibilityService.instance
+        val success = when (action) {
+            "BACK" -> service?.goBack() ?: false
+            "HOME" -> service?.goHome() ?: false
+            "SCROLL_UP" -> service?.scroll(false) ?: false
+            "SCROLL_DOWN" -> service?.scroll(true) ?: false
+            "VOLUME_UP", "VOLUME_DOWN" -> {
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (action == "VOLUME_UP") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                true
             }
+            "MEDIA_TOGGLE" -> {
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                true
+            }
+            else -> false
         }
-        layout.addView(heading); layout.addView(subtitle); layout.addView(status)
-        layout.addView(permissions); layout.addView(accessibility); layout.addView(start); layout.addView(stop)
-        setContentView(layout)
+        val message = when {
+            action.startsWith("VOLUME") -> if (action == "VOLUME_UP") "Volume up." else "Volume down."
+            action == "MEDIA_TOGGLE" -> "Media command sent."
+            success -> "${action.replace('_', ' ')} done."
+            else -> "Enable KAREN in Android Accessibility settings for phone-wide controls."
+        }
+        status.text = message
+        if (!gesture) speak(message)
+    }
+
+    private fun prefs() = getSharedPreferences("karen_settings", MODE_PRIVATE)
+    private fun setStatus(s: String) { status.text = s; speak(s) }
+    private fun speak(s: String) { tts?.speak(s, TextToSpeech.QUEUE_FLUSH, null, "karen_voice") }
+    override fun onInit(result: Int) {
+        if (result == TextToSpeech.SUCCESS) {
+            val r = tts?.setLanguage(Locale("ta", "LK"))
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("ta", "IN"))
+        }
+    }
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    override fun onPause() { super.onPause(); if (active) stopTracking() }
+    override fun onDestroy() {
+        provider?.unbindAll(); tracker?.close(); recognizer?.destroy(); tts?.shutdown(); cameraExecutor.shutdown()
+        super.onDestroy()
     }
 }
