@@ -21,7 +21,9 @@ class HandGestureAnalyzer(
             val result = landmarker.detectForVideo(mpImage, System.currentTimeMillis())
             val gesture = classify(result)
             val now = System.currentTimeMillis()
-            if (gesture.isNotEmpty() && (gesture != lastGesture || now - lastEmitAt > 1400L)) {
+            if (gesture.isEmpty()) {
+                lastGesture = ""
+            } else if (gesture != lastGesture && now - lastEmitAt > 650L) {
                 lastGesture = gesture
                 lastEmitAt = now
                 onGesture(gesture)
