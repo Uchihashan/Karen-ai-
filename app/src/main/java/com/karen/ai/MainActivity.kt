@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Build
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when (pending) {
             "camera" -> if (result[Manifest.permission.CAMERA] == true) startTracking() else setStatus("Camera permission denied.")
             "voice" -> if (result[Manifest.permission.RECORD_AUDIO] == true) listen() else setStatus("Microphone permission denied.")
+            "wake" -> if (result[Manifest.permission.RECORD_AUDIO] == true) startWakeListening() else setStatus("Microphone permission denied. Wake listening was not started.")
         }
         pending = ""
     }
@@ -86,6 +88,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         language.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Tamil (Sri Lanka)", "Tamil (India)", "English / Tanglish"))
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
+        panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
+        panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         panel.addView(label("OPTIONAL VOICE PASSPHRASE", 20f))
         passphrase = EditText(this).apply { hint = "Private unlock phrase"; singleLine = true }
@@ -173,6 +177,35 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         provider?.unbindAll(); active = false; preview.visibility = View.GONE
         gestureText.text = "Detected gesture: none"
         setStatus("Hand tracking stopped. Camera is off.")
+    }
+
+    private fun askWakeListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startWakeListening()
+        } else {
+            pending = "wake"
+            val requested = mutableListOf(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+            permissionRequest.launch(requested.toTypedArray())
+        }
+    }
+
+    private fun startWakeListening() {
+        val locale = when (language.selectedItemPosition) { 0 -> "ta-LK"; 1 -> "ta-IN"; else -> "en-US" }
+        prefs().edit().putString("voice_locale", locale).apply()
+        try {
+            val intent = Intent(this, KarenWakeService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+            setStatus("Hello Karen wake listening started. A permanent Android notification will remain visible while it listens.")
+        } catch (e: Exception) {
+            setStatus("Could not start wake listening: ${e.message ?: "Android blocked the microphone service"}")
+        }
+    }
+
+    private fun stopWakeListening() {
+        stopService(Intent(this, KarenWakeService::class.java))
+        setStatus("Wake listening stop requested.")
     }
 
     private fun askMicrophone() {
