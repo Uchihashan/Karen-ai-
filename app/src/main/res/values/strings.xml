@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">KAREN AI</string>
+    <string name="accessibility_description">Allows KAREN to perform user-requested navigation and gesture actions. Enable only if you want phone-wide controls.</string>
+</resources>
