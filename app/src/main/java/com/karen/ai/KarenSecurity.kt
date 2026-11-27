@@ -22,11 +22,21 @@ object KarenSecurity {
         val encrypted = cipher.doFinal(phrase.toByteArray(StandardCharsets.UTF_8))
         val combined = cipher.iv + encrypted
         val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(VALUE, encoded).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(VALUE, encoded).remove("passphrase").apply()
     }
 
     fun getPassphrase(context: Context): String {
-        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null) ?: return ""
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encoded = preferences.getString(VALUE, null)
+        if (encoded == null) {
+            val legacy = preferences.getString("passphrase", null) ?: return ""
+            return try {
+                savePassphrase(context, legacy)
+                legacy
+            } catch (_: Exception) {
+                ""
+            }
+        }
         return try {
             val combined = Base64.decode(encoded, Base64.NO_WRAP)
             if (combined.size <= 12) return ""
