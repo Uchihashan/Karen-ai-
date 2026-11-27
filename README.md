@@ -18,7 +18,7 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 
 ## Important platform and security limits
 
-- The camera gesture mode runs while KAREN is open and the user has started tracking. It stops when the app goes to the background. Android restricts background camera access; phone-wide gesture control while using other apps is not yet implemented.
+- The in-app camera preview runs only while KAREN is open. For phone-wide gestures, the user can explicitly start the separate camera foreground service while KAREN is visible; it keeps the front camera active across other apps and displays a persistent notification with a Stop action. Android 14+ requires the camera permission and foreground-service eligibility; force-stop, battery policies, device restrictions, or another app using the camera can interrupt it.
 - Hello Karen uses Android's speech-recognition service in a foreground microphone service. Android shows a persistent notification. Availability, offline support, language recognition, and background behavior depend on the device and speech provider. The provider may process audio online; do not assume all voice processing is on-device.
 - Android may stop background work because of force-stop, battery restrictions, microphone restrictions, or manufacturer-specific power management.
 - The saved voice passphrase is not biometric voice identification. It can be copied, replayed, or imitated by a cloned voice. Do not use it as the only protection for sensitive actions.
