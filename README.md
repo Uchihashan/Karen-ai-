@@ -1,33 +1,40 @@
 # KAREN AI
 
-KAREN is an Android-first personal AI assistant focused on hands-free voice interaction, camera-based hand gestures, and accessibility-powered phone controls.
+KAREN is a native Android personal-assistant project. It is being developed for Tamil, Tanglish, and English voice commands, front-camera hand gestures, and user-approved phone controls.
 
-## Project status
+## Implemented in the current source
 
-This repository is being initialized. The first milestone is a native Android foundation with a clear permission flow and an accessibility service for user-approved device actions.
+- Native Android app foundation (Kotlin).
+- CameraX front-camera pipeline with MediaPipe Hand Landmarker model downloaded on first use.
+- Built-in hand-pose recognition: open palm, fist, victory, point, and thumbs up.
+- Editable gesture-to-action mappings stored locally on the phone.
+- One-shot voice command input using Android SpeechRecognizer.
+- Optional foreground Hello Karen wake-listening service with a persistent microphone notification.
+- Tamil/Tanglish/English command phrases for Back, Home, scroll, volume, and media play/pause.
+- Android Accessibility service for user-enabled Back, Home, scrolling, and gesture dispatch.
+- Local spoken passphrase gate for commands.
+- Text-to-speech responses.
+- Camera frames are processed in memory and are not saved by this app.
 
-## Planned capabilities
+## Important platform and security limits
 
-- Tamil, Tanglish, and English voice commands
-- User-controlled camera hand-gesture mode
-- Custom gesture teaching and saved gesture mappings
-- Accessibility-assisted navigation, scrolling, and taps where Android permits
-- Foreground voice service with a persistent notification when enabled
-- Wake phrase support, subject to Android background microphone restrictions
-- Voice enrollment as an additional security layer; voice matching is not guaranteed to prevent replay or cloned-voice attacks
-- Privacy-first defaults: no camera recording or upload by default
+- The camera gesture mode runs while KAREN is open and the user has started tracking. It stops when the app goes to the background. Android restricts background camera access; phone-wide gesture control while using other apps is not yet implemented.
+- Hello Karen uses Android's speech-recognition service in a foreground microphone service. Android shows a persistent notification. Availability, offline support, language recognition, and background behavior depend on the device and speech provider. The provider may process audio online; do not assume all voice processing is on-device.
+- Android may stop background work because of force-stop, battery restrictions, microphone restrictions, or manufacturer-specific power management.
+- The saved voice passphrase is not biometric voice identification. It can be copied, replayed, or imitated by a cloned voice. Do not use it as the only protection for sensitive actions.
+- Phone-wide Back, Home, and scrolling require the user to explicitly enable KAREN under Android Accessibility settings. Android may restrict actions in some apps and secure screens.
+- Speech recognition for Tamil (Sri Lanka), Tamil (India), and Tanglish depends on the installed recognition provider and language packs.
+- This repository has not yet been validated on a physical device. A successful CI build is required before calling the APK release-ready.
 
-## Platform and safety notes
+## Build
 
-Android requires explicit user permissions for microphone, camera, notifications, and Accessibility. Some actions and background behaviors vary by Android version, device manufacturer, battery settings, and app lifecycle. KAREN will explain these limits rather than claiming unrestricted control.
+A GitHub Actions workflow runs Gradle assembleDebug on pushes and pull requests and publishes the debug APK as a workflow artifact when the build succeeds.
 
-## Development phases
+## Planned next work
 
-1. Native Android app foundation and permission onboarding
-2. Accessibility action layer and foreground service
-3. Camera hand-tracking and configurable gestures
-4. Tamil/English/Tanglish voice command pipeline
-5. Wake phrase and optional voice verification
-6. Testing, privacy review, and release preparation
-
-No feature should be described as implemented until it has been built and tested.
+1. Run CI and resolve compile/runtime issues.
+2. Test on real Android devices, including the user's TECNO phone.
+3. Improve gesture stability, calibration, and custom gesture enrollment.
+4. Improve wake-word reliability and language fallback.
+5. Add safe brightness controls and more system actions where Android allows.
+6. Add a clear privacy/permissions dashboard and release signing.
