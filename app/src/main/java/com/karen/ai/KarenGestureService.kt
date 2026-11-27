@@ -128,9 +128,12 @@ class KarenGestureService : LifecycleService() {
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                analysis.setAnalyzer(cameraExecutor, HandGestureAnalyzer(model) { gesture ->
-                    mainHandler.post { applyGesture(gesture) }
-                })
+                val analyzer = HandGestureAnalyzer(
+                    model,
+                    onGesture = { gesture -> mainHandler.post { applyGesture(gesture) } },
+                    initialCustomTemplates = KarenGestureStore.load(this)
+                )
+                analysis.setAnalyzer(cameraExecutor, analyzer)
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
             } catch (_: Exception) {
