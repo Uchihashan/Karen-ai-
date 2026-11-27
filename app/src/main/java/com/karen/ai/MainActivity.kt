@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Build
+import android.net.Uri
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop hand tracking") { stopTracking() })
         panel.addView(label("Teach / change gesture action", 20f))
         mapping = Spinner(this)
-        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause"))
+        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
         panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up", 13f))
@@ -168,7 +169,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun saveMapping() {
         if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN")[mapping.selectedItemPosition]
         prefs().edit().putString("map_$currentGesture", action).apply()
         setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
     }
@@ -263,6 +264,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             listOf("volume up", "sound up", "volume kootu", "சத்தம் கூட்டு").any(words::contains) -> "VOLUME_UP"
             listOf("volume down", "sound down", "volume kura", "சத்தம் குறை").any(words::contains) -> "VOLUME_DOWN"
             listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
+            listOf("brightness up", "screen brighter", "velicham kootu", "வெளிச்சம் கூட்டு").any(words::contains) -> "BRIGHTNESS_UP"
+            listOf("brightness down", "screen dim", "velicham kura", "வெளிச்சம் குறை").any(words::contains) -> "BRIGHTNESS_DOWN"
             else -> null
         }
         if (action == null) setStatus("Command not recognized yet. Try Back, Home, Scroll, Volume, or Media.")
@@ -287,6 +290,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
                 true
             }
+            "BRIGHTNESS_UP" -> changeBrightness(true)
+            "BRIGHTNESS_DOWN" -> changeBrightness(false)
             else -> false
         }
         val message = when {
@@ -297,6 +302,17 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
         status.text = message
         if (!gesture) speak(message)
+    }
+
+    private fun changeBrightness(up: Boolean): Boolean {
+        if (!Settings.System.canWrite(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            setStatus("Allow Modify system settings for KAREN, then repeat the brightness command.")
+            return false
+        }
+        val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        val next = (current + if (up) 32 else -32).coerceIn(10, 255)
+        return Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
     }
 
     private fun prefs() = getSharedPreferences("karen_settings", MODE_PRIVATE)
