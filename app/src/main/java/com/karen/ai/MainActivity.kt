@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var language: Spinner
     private lateinit var passphrase: EditText
     private lateinit var currentPassphrase: EditText
+    private lateinit var customGestureName: EditText
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     private var tracker: HandLandmarker? = null
@@ -47,6 +48,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var active = false
     private var currentGesture = ""
+    @Volatile private var latestPose: FloatArray? = null
+    private var previewAnalyzer: HandGestureAnalyzer? = null
     private var unlockedUntil = 0L
     private var pending = ""
 
@@ -108,6 +111,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
+        customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        panel.addView(customGestureName)
+        panel.addView(button("Teach and save this pose as a custom gesture") { saveCustomGesture() })
+        panel.addView(label("Hold a distinct hand pose in the preview, name it, and choose the action it should trigger. Custom poses are stored on this phone.", 12f))
         panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up/Down, Pinch", 13f))
         panel.addView(label("VOICE COMMANDS", 20f))
         language = Spinner(this)
@@ -193,7 +200,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val cam = future.get(); provider = cam
                 val pv = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-                analysis.setAnalyzer(cameraExecutor, HandGestureAnalyzer(model) { g -> runOnUiThread { onGesture(g) } })
+                val analyzer = HandGestureAnalyzer(
+                    model,
+                    onGesture = { g -> runOnUiThread { onGesture(g) } },
+                    initialCustomTemplates = KarenGestureStore.load(this),
+                    onPose = { pose -> latestPose = pose.copyOf() }
+                )
+                previewAnalyzer = analyzer
+                analysis.setAnalyzer(cameraExecutor, analyzer)
                 cam.unbindAll()
                 cam.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, pv, analysis)
                 active = true
@@ -220,6 +234,18 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         else -> null
     }
 
+    private fun saveCustomGesture() {
+        val pose = latestPose?.copyOf()
+        if (pose == null) { setStatus("Start the camera preview and hold the pose in front of it first."); return }
+        val name = KarenGestureStore.normalizeName(customGestureName.text.toString())
+        if (name.length < 2) { setStatus("Enter a custom gesture name with at least two letters or numbers."); return }
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
+        KarenGestureStore.save(this, name, pose, action)
+        previewAnalyzer?.updateCustomTemplates(KarenGestureStore.load(this))
+        customGestureName.text.clear()
+        setStatus("Custom pose $name saved. Hold the same pose to trigger ${action.replace('_', ' ')}.")
+    }
+
     private fun saveMapping() {
         if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
         val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
@@ -230,6 +256,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun stopTracking() {
         if (active) provider?.unbindAll()
         provider = null
+        previewAnalyzer = null
+        latestPose = null
         active = false
         preview.visibility = View.GONE
         gestureText.text = "Detected gesture: none"
@@ -274,6 +302,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (active) {
             provider?.unbindAll()
             provider = null
+            previewAnalyzer = null
+            latestPose = null
             active = false
             preview.visibility = View.GONE
         }
