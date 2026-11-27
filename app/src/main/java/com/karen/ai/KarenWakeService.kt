@@ -17,6 +17,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 class KarenWakeService : Service(), TextToSpeech.OnInitListener {
@@ -24,6 +25,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var stopping = false
+    private var speaking = false
     private var awakeUntil = 0L
     private var unlockedUntil = 0L
     private var locale = "ta-LK"
@@ -86,6 +88,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
                     override fun onError(error: Int) {
+                        if (speaking) return
                         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                             stopListening()
                             return
@@ -107,7 +110,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                     override fun onResults(results: android.os.Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                         if (spoken.isNotBlank()) handleSpeech(spoken)
-                        scheduleRestart(500)
+                        if (!speaking) scheduleRestart(700)
                     }
                     override fun onPartialResults(partialResults: android.os.Bundle?) {}
                     override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
@@ -217,13 +220,39 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun speak(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "karen_wake_reply")
+        val engine = tts
+        if (engine == null) {
+            scheduleRestart(700)
+            return
+        }
+        speaking = true
+        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "karen_wake_reply")
+        if (result == TextToSpeech.ERROR) {
+            speaking = false
+            scheduleRestart(700)
+        }
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val result = tts?.setLanguage(Locale("ta", "LK"))
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("ta", "IN"))
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    handler.post {
+                        speaking = false
+                        scheduleRestart(350)
+                    }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    handler.post {
+                        speaking = false
+                        scheduleRestart(700)
+                    }
+                }
+            })
         }
     }
 
