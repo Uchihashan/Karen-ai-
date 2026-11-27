@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var mapping: Spinner
     private lateinit var language: Spinner
     private lateinit var passphrase: EditText
+    private lateinit var currentPassphrase: EditText
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     private var tracker: HandLandmarker? = null
@@ -112,14 +113,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         panel.addView(label("OPTIONAL VOICE PASSPHRASE", 20f))
-        passphrase = EditText(this).apply { hint = "Private unlock phrase"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        panel.addView(currentPassphrase)
+        passphrase = EditText(this).apply { hint = "New private unlock phrase"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(passphrase)
-        panel.addView(button("Save passphrase on this phone") {
+        panel.addView(button("Save / replace voice passphrase") {
+            val existing = KarenSecurity.getPassphrase(this)
+            val oldInput = currentPassphrase.text.toString().trim().lowercase()
             val value = passphrase.text.toString().trim().lowercase()
-            if (value.length < 4) setStatus("Passphrase must contain at least four characters.")
-            else { prefs().edit().putString("passphrase", value).apply(); setStatus("Saved. Speak this phrase to unlock commands for two minutes.") }
+            if (existing.isNotBlank() && oldInput != existing) setStatus("Enter the current passphrase before changing it.")
+            else if (value.length < 4) setStatus("New passphrase must contain at least four characters.")
+            else { KarenSecurity.savePassphrase(this, value); passphrase.text.clear(); currentPassphrase.text.clear(); setStatus("Passphrase encrypted with Android Keystore. Say it to unlock commands for two minutes.") }
         })
-        panel.addView(label("Security: this is a spoken passphrase, not biometric voice recognition. A recording or cloned voice may imitate it.", 12f))
+        panel.addView(button("Clear voice passphrase") {
+            val existing = KarenSecurity.getPassphrase(this)
+            if (existing.isNotBlank() && currentPassphrase.text.toString().trim().lowercase() != existing) setStatus("Enter the current passphrase before clearing it.")
+            else { KarenSecurity.clearPassphrase(this); currentPassphrase.text.clear(); passphrase.text.clear(); setStatus("Voice passphrase cleared.") }
+        })
+        panel.addView(label("Security: encrypted at rest with Android Keystore. This is still a spoken passphrase, not biometric voice identification; a recording or cloned voice may imitate it.", 12f))
         panel.addView(label("Privacy: camera runs only while hand tracking is active in this app. No video is saved or uploaded.", 12f))
         setContentView(ScrollView(this).apply { addView(panel); setFillViewport(true); setBackgroundColor(Color.rgb(8, 13, 28)) })
     }
@@ -302,7 +313,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val words = raw.lowercase().trim()
         if (words.contains("hello karen") || words.contains("ஹலோ கரென்")) { setStatus("வணக்கம்! KAREN தயார்."); return }
         if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); stopBackgroundGestures(); stopService(Intent(this, KarenWakeService::class.java)); setStatus("KAREN நிறுத்தப்பட்டது."); return }
-        val lock = prefs().getString("passphrase", "").orEmpty()
+        val lock = KarenSecurity.getPassphrase(this)
         if (lock.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
             if (words == lock) { unlockedUntil = System.currentTimeMillis() + 120000; setStatus("Unlocked for two minutes."); }
             else setStatus("முதலில் உங்கள் voice passphrase சொல்லுங்கள்.")
