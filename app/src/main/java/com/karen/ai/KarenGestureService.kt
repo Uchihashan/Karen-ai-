@@ -175,6 +175,7 @@ class KarenGestureService : LifecycleService() {
         "VICTORY" -> "HOME"
         "POINT" -> "SCROLL_UP"
         "THUMBS_UP" -> "VOLUME_UP"
+        "THUMBS_DOWN" -> "VOLUME_DOWN"
         "PINCH" -> "TAP_CENTER"
         else -> null
     }
