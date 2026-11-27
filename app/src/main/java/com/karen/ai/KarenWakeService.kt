@@ -183,6 +183,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                 if (!Settings.System.canWrite(this)) {
                     false
                 } else {
+                    Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
                     val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
                     val delta = if (action == "BRIGHTNESS_UP") 32 else -32
                     Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (current + delta).coerceIn(10, 255))
