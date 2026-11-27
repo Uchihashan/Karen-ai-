@@ -3,6 +3,7 @@ package com.karen.ai
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -40,11 +41,14 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "KAREN Wake Listening", NotificationManager.IMPORTANCE_LOW))
         }
+        val stopIntent = Intent(this, KarenWakeService::class.java).setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("KAREN wake listening is ON")
-                .setContentText("Say “Hello Karen” to activate voice commands. Tap Stop in the app to turn it off.")
+                .setContentText("Say Hello Karen to activate voice commands.")
+                .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
                 .setOngoing(true)
                 .build()
         } else {
@@ -53,6 +57,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("KAREN wake listening is ON")
                 .setContentText("Say Hello Karen to activate voice commands.")
+                .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
                 .setOngoing(true)
                 .build()
         }
@@ -164,7 +169,6 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             }
             "BRIGHTNESS_UP", "BRIGHTNESS_DOWN" -> {
                 if (!Settings.System.canWrite(this)) {
-                    speak("Open KAREN app and allow Modify system settings.")
                     false
                 } else {
                     val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
@@ -179,7 +183,12 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                 true
             }
         }
-        speak(if (success) "Done." else "Enable KAREN Accessibility in Android Settings first.")
+        val reply = when {
+            action.startsWith("BRIGHTNESS") && !Settings.System.canWrite(this) -> "Open KAREN app and allow Modify system settings."
+            success -> "Done."
+            else -> "Enable KAREN Accessibility in Android Settings first."
+        }
+        speak(reply)
     }
 
     private fun speak(text: String) {
