@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun startTracking() {
         if (active) return
+        stopService(Intent(this, KarenGestureService::class.java))
         preview.visibility = View.VISIBLE
         setStatus("Downloading hand-tracking model if needed...")
         cameraExecutor.execute {
@@ -240,6 +241,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startBackgroundGestures() {
+        if (active) {
+            provider?.unbindAll()
+            active = false
+            preview.visibility = View.GONE
+        }
         try {
             val intent = Intent(this, KarenGestureService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
@@ -294,7 +300,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun handleSpeech(raw: String) {
         val words = raw.lowercase().trim()
         if (words.contains("hello karen") || words.contains("ஹலோ கரென்")) { setStatus("வணக்கம்! KAREN தயார்."); return }
-        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); stopBackgroundGestures(); setStatus("KAREN நிறுத்தப்பட்டது."); return }
+        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); stopBackgroundGestures(); stopService(Intent(this, KarenWakeService::class.java)); setStatus("KAREN நிறுத்தப்பட்டது."); return }
         val lock = prefs().getString("passphrase", "").orEmpty()
         if (lock.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
             if (words == lock) { unlockedUntil = System.currentTimeMillis() + 120000; setStatus("Unlocked for two minutes."); }
