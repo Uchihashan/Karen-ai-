@@ -2,6 +2,7 @@ package com.karen.ai
 
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import android.os.SystemClock
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
@@ -22,7 +23,7 @@ class HandGestureAnalyzer(
                 val processing = ImageProcessingOptions.builder()
                     .setRotationDegrees(imageProxy.imageInfo.rotationDegrees)
                     .build()
-                val result = landmarker.detectForVideo(mpImage, processing, System.currentTimeMillis())
+                val result = landmarker.detectForVideo(mpImage, processing, SystemClock.uptimeMillis())
                 val gesture = classify(result)
                 val now = System.currentTimeMillis()
                 if (gesture.isEmpty()) {
