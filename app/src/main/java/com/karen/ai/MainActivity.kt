@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
         panel.addView(label("Teach / change gesture action", 20f))
         mapping = Spinner(this)
-        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
+        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Recent Apps", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
         customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
@@ -272,7 +272,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val pose = FloatArray(42) { index -> samples.map { it[index] }.average().toFloat() }
         val name = KarenGestureStore.normalizeName(customGestureName.text.toString())
         if (name.length < 2) { setStatus("Enter a custom gesture name with at least two letters or numbers."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "RECENTS", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
         KarenGestureStore.save(this, name, pose, action)
         previewAnalyzer?.updateCustomTemplates(KarenGestureStore.load(this))
         customGestureName.text.clear()
@@ -281,7 +281,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun saveMapping() {
         if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "RECENTS", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
         prefs().edit().putString("map_$currentGesture", action).apply()
         setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
     }
@@ -464,6 +464,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val success = when (action) {
             "BACK" -> service?.goBack() ?: false
             "HOME" -> service?.goHome() ?: false
+            "RECENTS" -> service?.showRecentApps() ?: false
             "SCROLL_UP" -> service?.scroll(false) ?: false
             "SCROLL_DOWN" -> service?.scroll(true) ?: false
             "VOLUME_UP", "VOLUME_DOWN" -> {
