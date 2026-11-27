@@ -16,6 +16,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/ic_karen"
+        android:roundIcon="@drawable/ic_karen"
         android:label="KAREN AI"
         android:theme="@style/KarenTheme"
         android:supportsRtl="true">
