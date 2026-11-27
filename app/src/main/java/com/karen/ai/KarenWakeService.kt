@@ -137,6 +137,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
         val words = raw.lowercase().trim()
         if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) {
             speak("KAREN wake listening stopped.")
+            sendBroadcast(Intent(ACTION_GOODBYE).setPackage(packageName))
             stopService(Intent(this, KarenGestureService::class.java))
             stopListening()
             return
@@ -277,6 +278,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
 
     companion object {
         const val ACTION_STOP = "com.karen.ai.STOP_WAKE"
+        const val ACTION_GOODBYE = "com.karen.ai.GOODBYE"
         private const val CHANNEL = "karen_wake_channel"
         private const val NOTIFICATION_ID = 4102
     }
