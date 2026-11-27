@@ -6,8 +6,9 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 
 - Native Android app foundation (Kotlin).
 - CameraX front-camera pipeline with MediaPipe Hand Landmarker model downloaded on first use.
-- Built-in hand-pose recognition: open palm, fist, victory, point, and thumbs up.
-- Editable gesture-to-action mappings stored locally on the phone.
+- Built-in hand-pose recognition: open palm, fist, victory, point, thumbs up, and pinch (center-screen tap).
+- Editable gesture-to-action mappings stored locally on the phone, including scroll, Back, Home, volume, brightness, media, and center tap.
+- Optional camera foreground service for phone-wide gestures across other apps, with an ongoing notification and a notification Stop action.
 - One-shot voice command input using Android SpeechRecognizer.
 - Optional foreground Hello Karen wake-listening service with a persistent microphone notification.
 - Tamil/Tanglish/English command phrases for Back, Home, scroll, volume, and media play/pause.
@@ -18,7 +19,7 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 
 ## Important platform and security limits
 
-- The in-app camera preview runs only while KAREN is open. For phone-wide gestures, the user can explicitly start the separate camera foreground service while KAREN is visible; it keeps the front camera active across other apps and displays a persistent notification with a Stop action. Android 14+ requires the camera permission and foreground-service eligibility; force-stop, battery policies, device restrictions, or another app using the camera can interrupt it.
+- The in-app camera preview runs only while KAREN is open. For phone-wide gestures, the user can explicitly start the separate camera foreground service while KAREN is visible; it keeps the front camera active across other apps and displays a persistent notification with a Stop action. Android 14+ requires the camera permission and foreground-service eligibility; force-stop, battery policies, device restrictions, or another app using the camera can interrupt it. Pinch triggers a center-screen tap by default; custom gesture shapes beyond the built-in poses are not enrolled yet.
 - Hello Karen uses Android's speech-recognition service in a foreground microphone service. Android shows a persistent notification. Availability, offline support, language recognition, and background behavior depend on the device and speech provider. The provider may process audio online; do not assume all voice processing is on-device.
 - Android may stop background work because of force-stop, battery restrictions, microphone restrictions, or manufacturer-specific power management.
 - The saved voice passphrase is encrypted at rest with Android Keystore, but it is not biometric voice identification. It can be copied, replayed, or imitated by a cloned voice. Do not use it as the only protection for sensitive actions.
