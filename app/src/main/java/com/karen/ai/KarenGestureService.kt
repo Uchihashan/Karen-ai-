@@ -87,7 +87,7 @@ class KarenGestureService : LifecycleService() {
                     connection.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
                     connection.disconnect()
                 }
-                val base = BaseOptions.builder().setModelAssetBuffer(ByteBuffer.wrap(file.readBytes())).build()
+                val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
                 val options = HandLandmarkerOptions.builder()
                     .setBaseOptions(base)
                     .setRunningMode(RunningMode.VIDEO)
@@ -164,6 +164,8 @@ class KarenGestureService : LifecycleService() {
         "THUMBS_UP" -> "VOLUME_UP"
         else -> null
     }
+
+    private fun directBuffer(bytes: ByteArray): ByteBuffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
 
     private fun stopControl() {
         if (stopping) return
