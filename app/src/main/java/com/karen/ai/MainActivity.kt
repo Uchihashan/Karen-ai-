@@ -54,11 +54,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when (pending) {
             "camera" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking() else setStatus("Camera permission denied.")
             "voice" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen() else setStatus("Microphone permission denied.")
-            "wake" -> if (result[Manifest.permission.RECORD_AUDIO] == true) {
+            "wake" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 startWakeListening()
                 if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Wake listening started, but notification permission is off. Android may hide its notification from the notification shade.")
             } else setStatus("Microphone permission denied. Wake listening was not started.")
-            "bg_gesture" -> if (result[Manifest.permission.CAMERA] == true) {
+            "bg_gesture" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 startBackgroundGestures()
                 if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Gesture control started, but notification permission is off. Android may hide its notification from the notification shade.")
             } else setStatus("Camera permission denied. Phone-wide gestures were not started.")
