@@ -1,5 +1,7 @@
 # KAREN AI
 
+[![Android build](https://github.com/Uchihashan/Karen-ai-/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Uchihashan/Karen-ai-/actions/workflows/android-ci.yml)
+
 KAREN is a native Android personal-assistant project. It is being developed for Tamil, Tanglish, and English voice commands, front-camera hand gestures, and user-approved phone controls.
 
 ## Implemented in the current source
