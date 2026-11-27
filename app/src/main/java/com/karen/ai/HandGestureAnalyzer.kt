@@ -1,9 +1,9 @@
 package com.karen.ai
 
-import android.media.Image
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
-import com.google.mediapipe.framework.image.MediaImageBuilder
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 
@@ -16,10 +16,13 @@ class HandGestureAnalyzer(
 
     override fun analyze(imageProxy: ImageProxy) {
         try {
-            val mediaImage: Image = imageProxy.image ?: return
-            val mpImage = MediaImageBuilder(mediaImage).setRotation(imageProxy.imageInfo.rotationDegrees).build()
+            val bitmap = imageProxy.toBitmap()
+            val mpImage = BitmapImageBuilder(bitmap).build()
             try {
-                val result = landmarker.detectForVideo(mpImage, System.currentTimeMillis())
+                val processing = ImageProcessingOptions.builder()
+                    .setRotationDegrees(imageProxy.imageInfo.rotationDegrees)
+                    .build()
+                val result = landmarker.detectForVideo(mpImage, processing, System.currentTimeMillis())
                 val gesture = classify(result)
                 val now = System.currentTimeMillis()
                 if (gesture.isEmpty()) {
@@ -31,6 +34,7 @@ class HandGestureAnalyzer(
                 }
             } finally {
                 mpImage.close()
+                bitmap.recycle()
             }
         } catch (_: Exception) {
             // Frames may be dropped while the device is busy.
@@ -40,7 +44,7 @@ class HandGestureAnalyzer(
     }
 
     private fun classify(result: HandLandmarkerResult): String {
-        val hands = result.handLandmarks()
+        val hands = result.landmarks()
         if (hands.isEmpty()) return ""
         val p = hands[0]
         if (p.size < 21) return ""
