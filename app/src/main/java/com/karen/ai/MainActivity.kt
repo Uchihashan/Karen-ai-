@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         panel.addView(label("VOICE PASSPHRASE FOR WAKE CONTROL", 20f))
+        panel.addView(label("Security note: this checks a spoken phrase, not your unique voice biometrics. Anyone who knows or replays the phrase may unlock commands. Do not use it as high-security authentication.", 12f))
         currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(currentPassphrase)
         passphrase = EditText(this).apply { hint = "New private unlock phrase"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
