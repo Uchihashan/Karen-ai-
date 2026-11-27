@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         language.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Tamil (Sri Lanka)", "Tamil (India)", "English / Tanglish"))
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
+        panel.addView(label("Current device commands use local phrase matching with Android speech recognition. A generative AI model/API is not connected yet.", 12f))
         panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(label("Wake listening uses your Android speech-recognition provider. Offline support depends on your phone; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
