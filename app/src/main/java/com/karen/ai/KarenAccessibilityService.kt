@@ -40,6 +40,11 @@ class KarenAccessibilityService : AccessibilityService() {
         return null
     }
 
+    fun tapCenter(): Boolean {
+        val metrics = resources.displayMetrics
+        return tap(metrics.widthPixels / 2f, metrics.heightPixels / 2f)
+    }
+
     fun tap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build()
