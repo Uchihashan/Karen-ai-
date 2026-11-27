@@ -31,6 +31,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentLinkedDeque
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var active = false
     private var currentGesture = ""
-    @Volatile private var latestPose: FloatArray? = null
+    private val poseSamples = ConcurrentLinkedDeque<FloatArray>()
     private var previewAnalyzer: HandGestureAnalyzer? = null
     private var unlockedUntil = 0L
     private var pending = ""
@@ -114,7 +115,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(customGestureName)
         panel.addView(button("Teach and save this pose as a custom gesture") { saveCustomGesture() })
-        panel.addView(label("Hold a distinct hand pose in the preview, name it, and choose the action it should trigger. Custom poses are stored on this phone.", 12f))
+        panel.addView(label("Hold a distinct hand pose steadily for about one second, name it, and choose its action. Custom poses are stored on this phone.", 12f))
         panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up/Down, Pinch", 13f))
         panel.addView(label("VOICE COMMANDS", 20f))
         language = Spinner(this)
@@ -204,7 +205,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     model,
                     onGesture = { g -> runOnUiThread { onGesture(g) } },
                     initialCustomTemplates = KarenGestureStore.load(this),
-                    onPose = { pose -> latestPose = pose.copyOf() }
+                    onPose = { pose ->
+                        poseSamples.addLast(pose.copyOf())
+                        while (poseSamples.size > 20) poseSamples.pollFirst()
+                    }
                 )
                 previewAnalyzer = analyzer
                 analysis.setAnalyzer(cameraExecutor, analyzer)
@@ -235,8 +239,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun saveCustomGesture() {
-        val pose = latestPose?.copyOf()
-        if (pose == null) { setStatus("Start the camera preview and hold the pose in front of it first."); return }
+        val samples = poseSamples.toList().takeLast(10)
+        if (samples.size < 5) { setStatus("Hold the pose steadily in front of the camera for about one second, then save it."); return }
+        val pose = FloatArray(42) { index -> samples.map { it[index] }.average().toFloat() }
         val name = KarenGestureStore.normalizeName(customGestureName.text.toString())
         if (name.length < 2) { setStatus("Enter a custom gesture name with at least two letters or numbers."); return }
         val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
@@ -257,7 +262,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (active) provider?.unbindAll()
         provider = null
         previewAnalyzer = null
-        latestPose = null
+        poseSamples.clear()
         active = false
         preview.visibility = View.GONE
         gestureText.text = "Detected gesture: none"
