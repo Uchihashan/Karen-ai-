@@ -6,7 +6,7 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 
 - Native Android app foundation (Kotlin).
 - CameraX front-camera pipeline with MediaPipe Hand Landmarker model downloaded on first use.
-- Built-in hand-pose recognition: open palm, fist, victory, point, thumbs up, and pinch (center-screen tap).
+- Built-in hand-pose recognition: open palm, fist, victory, point, thumbs up/down, and pinch (center-screen tap).
 - Editable gesture-to-action mappings stored locally on the phone, including scroll, Back, Home, volume, brightness, media, and center tap.
 - Optional camera foreground service for phone-wide gestures across other apps, with an ongoing notification and a notification Stop action.
 - One-shot voice command input using Android SpeechRecognizer.
@@ -37,7 +37,7 @@ A GitHub Actions workflow runs Gradle assembleDebug on pushes and pull requests 
 
 1. Run CI and resolve compile/runtime issues.
 2. Test on real Android devices, including the user's TECNO phone.
-3. Improve gesture stability, calibration, and custom gesture enrollment.
-4. Improve wake-word reliability and language fallback.
-5. Add safe brightness controls and more system actions where Android allows.
-6. Add a clear privacy/permissions dashboard and release signing.
+3. Improve gesture stability, calibration, and enrollment of genuinely new custom poses.
+4. Improve wake-word reliability, language fallback, and battery behavior.
+5. Connect a conversational AI backend after selecting a provider and securely configuring its credentials.
+6. Add a clear privacy/permissions dashboard, brightness-mode restore option, and release signing.
