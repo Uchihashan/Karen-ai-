@@ -165,6 +165,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
             listOf("brightness up", "screen brighter", "velicham kootu", "வெளிச்சம் கூட்டு").any(words::contains) -> "BRIGHTNESS_UP"
             listOf("brightness down", "screen dim", "velicham kura", "வெளிச்சம் குறை").any(words::contains) -> "BRIGHTNESS_DOWN"
+            listOf("auto brightness", "automatic brightness", "automatic velicham", "தானியங்கி வெளிச்சம்").any(words::contains) -> "BRIGHTNESS_AUTO"
             listOf("tap center", "click center", "nadula tap", "நடுவில் தட்டு").any(words::contains) -> "TAP_CENTER"
             else -> null
         } ?: return
@@ -178,6 +179,9 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                 val audio = getSystemService(AUDIO_SERVICE) as AudioManager
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (action == "VOLUME_UP") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
                 true
+            }
+            "BRIGHTNESS_AUTO" -> {
+                if (Settings.System.canWrite(this)) Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) else false
             }
             "BRIGHTNESS_UP", "BRIGHTNESS_DOWN" -> {
                 if (!Settings.System.canWrite(this)) {
