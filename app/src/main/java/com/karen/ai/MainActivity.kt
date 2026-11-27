@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
-        customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(customGestureName)
         panel.addView(button("Teach and save this pose as a custom gesture") { saveCustomGesture() })
         panel.addView(label("Hold a distinct hand pose steadily for about one second, name it, and choose its action. Custom poses are stored on this phone.", 12f))
@@ -150,9 +150,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         panel.addView(label("VOICE PASSPHRASE FOR WAKE CONTROL", 20f))
-        currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(currentPassphrase)
-        passphrase = EditText(this).apply { hint = "New private unlock phrase"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
+        passphrase = EditText(this).apply { hint = "New private unlock phrase"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(passphrase)
         panel.addView(button("Save / replace voice passphrase") {
             val existing = KarenSecurity.getPassphrase(this)
