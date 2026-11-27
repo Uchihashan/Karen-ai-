@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when (pending) {
             "camera" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking() else setStatus("Camera permission denied.")
             "voice" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen() else setStatus("Microphone permission denied.")
+            "call_permission" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) setStatus("Phone call controls enabled. You can say Karen answer call or Karen end the call.") else setStatus("Phone call permission denied. Answer/end call voice commands will not work.")
             "wake" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 startWakeListening()
                 if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Wake listening started, but notification permission is off. Android may hide its notification from the notification shade.")
@@ -80,9 +81,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "full_mode" -> {
                 val cameraOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val callOk = ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
                 if (cameraOk) startBackgroundGestures()
                 if (micOk) startWakeListening()
                 if (!cameraOk || !micOk) setStatus("Full Control Mode needs both camera and microphone permissions.")
+                else if (!callOk) setStatus("Gesture and voice control started. Enable phone call permission for answer/end call commands.")
                 else if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Control Mode started, but notification permission is off.")
             }
         }
@@ -145,6 +148,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
         panel.addView(label("Current device commands use local phrase matching with Android speech recognition. A generative AI model/API is not connected yet.", 12f))
+        panel.addView(button("Enable phone call controls (answer / end call)") { askCallPermission() })
+        panel.addView(label("Voice examples: Karen answer call • Karen end the call • Karen open YouTube • Karen WhatsApp message [your text]. WhatsApp messages are drafted in the currently open chat and require a separate confirmation before sending.", 12f))
         panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
@@ -292,11 +297,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setStatus("Hand tracking preview stopped.")
     }
 
+    private fun askCallPermission() {
+        if (Build.VERSION.SDK_INT < 26) {
+            setStatus("Phone call control requires Android 8.0 or later.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+            setStatus("Phone call controls are already enabled.")
+        } else {
+            pending = "call_permission"
+            permissionRequest.launch(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS))
+        }
+    }
+
     private fun askWakeListening() {
         if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set a voice passphrase first. Background wake commands stay locked until it is enrolled."); return }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
         val requested = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.ANSWER_PHONE_CALLS)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
         if (requested.isEmpty()) startWakeListening()
         else { pending = "wake"; permissionRequest.launch(requested.toTypedArray()) }
