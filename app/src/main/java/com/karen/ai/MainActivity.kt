@@ -13,6 +13,8 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.provider.Settings
 import android.view.View
+import android.graphics.Color
+import android.content.res.ColorStateList
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,12 +66,26 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 32, 28, 32) }
-        fun label(s: String, size: Float = 16f) = TextView(this).apply { text = s; textSize = size; setPadding(0, 12, 0, 8) }
-        fun button(s: String, click: () -> Unit) = Button(this).apply { text = s; setOnClickListener { click() } }
-        panel.addView(label("KAREN AI", 32f))
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 32, 28, 32)
+            setBackgroundColor(Color.rgb(8, 13, 28))
+        }
+        fun label(s: String, size: Float = 16f) = TextView(this).apply {
+            text = s
+            textSize = size
+            setTextColor(Color.rgb(225, 238, 250))
+            setPadding(0, 12, 0, 8)
+        }
+        fun button(s: String, click: () -> Unit) = Button(this).apply {
+            text = s
+            setTextColor(Color.rgb(5, 16, 28))
+            backgroundTintList = ColorStateList.valueOf(Color.rgb(0, 215, 255))
+            setOnClickListener { click() }
+        }
+        panel.addView(label("KAREN AI", 32f).apply { setTextColor(Color.rgb(0, 215, 255)) })
         panel.addView(label("Tamil • Tanglish • English assistant"))
-        status = label("Control Mode OFF. Camera and microphone are inactive.")
+        status = label("Control Mode OFF. Camera and microphone are inactive.").apply { setTextColor(Color.rgb(0, 215, 255)) }
         panel.addView(status)
         panel.addView(label("HAND GESTURE CONTROL", 20f))
         preview = PreviewView(this).apply { visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(230)) }
@@ -93,7 +109,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         panel.addView(label("OPTIONAL VOICE PASSPHRASE", 20f))
-        passphrase = EditText(this).apply { hint = "Private unlock phrase"; singleLine = true }
+        passphrase = EditText(this).apply { hint = "Private unlock phrase"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         panel.addView(passphrase)
         panel.addView(button("Save passphrase on this phone") {
             val value = passphrase.text.toString().trim().lowercase()
@@ -102,7 +118,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         })
         panel.addView(label("Security: this is a spoken passphrase, not biometric voice recognition. A recording or cloned voice may imitate it.", 12f))
         panel.addView(label("Privacy: camera runs only while hand tracking is active in this app. No video is saved or uploaded.", 12f))
-        setContentView(ScrollView(this).apply { addView(panel) })
+        setContentView(ScrollView(this).apply { addView(panel); setFillViewport(true); setBackgroundColor(Color.rgb(8, 13, 28)) })
     }
 
     private fun askCamera() {
