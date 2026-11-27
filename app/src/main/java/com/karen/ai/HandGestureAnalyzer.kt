@@ -46,7 +46,9 @@ class HandGestureAnalyzer(
         val middle = up(12, 10)
         val ring = up(16, 14)
         val pinky = up(20, 18)
-        val thumbExtended = kotlin.math.abs(p[4].x() - p[2].x()) > 0.06f
+        val thumbDx = p[4].x() - p[2].x()
+        val thumbDy = p[4].y() - p[2].y()
+        val thumbExtended = thumbDx * thumbDx + thumbDy * thumbDy > 0.01f
         val thumbUp = p[4].y() < p[3].y() && thumbExtended
         val thumbDown = p[4].y() > p[3].y() && thumbExtended
         val dx = p[4].x() - p[8].x()
