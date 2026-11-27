@@ -152,11 +152,11 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             val remainder = words.replace("hello karen", "")
                 .replace("ஹலோ கரென்", "").replace("ஹலோ கேரன்", "")
                 .replace(Regex("\\bkaren\\b"), "")
-                .replace("கரென்", "").replace("கேரன்", "").trim()
+                .replace("கரென்", "").replace("கேரன்", "").replace(Regex("^[,\\s]+"), "").trim()
             val originalRemainder = rawText
                 .replace(Regex("hello karen", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("ஹலோ கரென்|ஹலோ கேரன்|கரென்|கேரன்"), "")
-                .replace(Regex("\\bkaren\\b", RegexOption.IGNORE_CASE), "").trim()
+                .replace(Regex("\\bkaren\\b", RegexOption.IGNORE_CASE), "").replace(Regex("^[,\\s]+"), "").trim()
             if (remainder.isBlank()) {
                 speak("வணக்கம். சொல்லுங்கள்.")
                 return
