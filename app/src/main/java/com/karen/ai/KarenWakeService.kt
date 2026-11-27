@@ -29,6 +29,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
     private var awakeUntil = 0L
     private var unlockedUntil = 0L
     private var locale = "ta-LK"
+    private var pendingWhatsAppMessage = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -142,10 +143,15 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             stopListening()
             return
         }
-        val wake = words.contains("hello karen") || words.contains("ஹலோ கரென்") || words.contains("ஹலோ கேரன்")
+        val wake = words.contains("hello karen") || words.contains("ஹலோ கரென்") ||
+            words.contains("ஹலோ கேரன்") || Regex("\\bkaren\\b").containsMatchIn(words) ||
+            words.contains("கரென்") || words.contains("கேரன்")
         if (wake) {
             awakeUntil = System.currentTimeMillis() + 60_000L
-            val remainder = words.replace("hello karen", "").replace("ஹலோ கரென்", "").replace("ஹலோ கேரன்", "").trim()
+            val remainder = words.replace("hello karen", "")
+                .replace("ஹலோ கரென்", "").replace("ஹலோ கேரன்", "")
+                .replace(Regex("\\bkaren\\b"), "")
+                .replace("கரென்", "").replace("கேரன்", "").trim()
             if (remainder.isBlank()) {
                 speak("வணக்கம். சொல்லுங்கள்.")
                 return
@@ -171,7 +177,9 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (handlePhoneAndMessagingCommands(words)) return
         val action = when {
+            listOf("recent apps", "open recent", "show recent", "app history", "multitasking", "சமீபத்திய செயலிகள்", "முன்பு பார்த்த app").any(words::contains) -> "RECENTS"
             listOf("scroll down", "swipe down", "keela scroll", "keela po", "கீழே போ", "கீழே scroll").any(words::contains) -> "SCROLL_DOWN"
             listOf("scroll up", "swipe up", "mele scroll", "mele po", "மேலே போ", "மேலே scroll").any(words::contains) -> "SCROLL_UP"
             listOf("go back", "back", "pinnadi", "திரும்பு", "பின்னால்").any(words::contains) -> "BACK"
@@ -189,6 +197,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
         val success = when (action) {
             "BACK" -> service?.goBack() ?: false
             "HOME" -> service?.goHome() ?: false
+            "RECENTS" -> service?.showRecentApps() ?: false
             "SCROLL_UP" -> service?.scroll(false) ?: false
             "SCROLL_DOWN" -> service?.scroll(true) ?: false
             "VOLUME_UP", "VOLUME_DOWN" -> {
@@ -222,6 +231,87 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             else -> "Enable KAREN Accessibility in Android Settings first."
         }
         speak(reply)
+    }
+
+    private fun handlePhoneAndMessagingCommands(words: String): Boolean {
+        val answerCall = listOf("answer call", "pick up call", "accept call", "answer the phone", "call eduthu", "அழைப்பை எடு", "கால் எடு").any(words::contains)
+        val endCall = listOf("end the call", "end call", "hang up", "disconnect call", "cut the call", "call cut", "அழைப்பை துண்டி", "கால் கட்").any(words::contains)
+        if (answerCall) {
+            speak(KarenPhoneActions.answerCall(this))
+            return true
+        }
+        if (endCall) {
+            speak(KarenPhoneActions.endCall(this))
+            return true
+        }
+
+        if (listOf("confirm send", "send it", "ஆம் அனுப்பு", "அனுப்பு", "confirm message").any(words::contains)) {
+            if (pendingWhatsAppMessage.isBlank()) {
+                speak("There is no pending WhatsApp message to send.")
+                return true
+            }
+            val sent = KarenAccessibilityService.instance?.sendWhatsAppDraft() ?: false
+            if (sent) {
+                pendingWhatsAppMessage = ""
+                speak("WhatsApp message sent.")
+            } else {
+                speak("I could not find the WhatsApp send button. Check that the correct chat is open.")
+            }
+            return true
+        }
+        if (listOf("cancel message", "cancel send", "வேண்டாம் அனுப்பாதே").any(words::contains)) {
+            KarenAccessibilityService.instance?.clearWhatsAppDraft()
+            pendingWhatsAppMessage = ""
+            speak("Message cancelled.")
+            return true
+        }
+
+        val message = extractWhatsAppMessage(words)
+        if (message != null) {
+            if (message.isBlank()) {
+                speak("Tell me the message after saying WhatsApp message.")
+                return true
+            }
+            val typed = KarenAccessibilityService.instance?.typeWhatsAppDraft(message) ?: false
+            if (!typed) {
+                speak("Open the recipient chat in WhatsApp and enable KAREN Accessibility, then repeat the message command.")
+            } else {
+                pendingWhatsAppMessage = message
+                speak("Message typed in the current WhatsApp chat. Say Karen confirm send to send it, or Karen cancel message.")
+            }
+            return true
+        }
+
+        if (listOf("open whatsapp", "launch whatsapp", "whatsapp open", "வாட்ஸ்அப் திற").any(words::contains)) {
+            val reply = KarenPhoneActions.openApp(this, "WhatsApp") ?: "WhatsApp is not installed or Android could not open it."
+            speak(reply)
+            return true
+        }
+
+        val appName = extractAppName(words)
+        if (appName != null) {
+            val reply = KarenPhoneActions.openApp(this, appName)
+            speak(reply ?: "I could not find an installed app named $appName.")
+            return true
+        }
+        return false
+    }
+
+    private fun extractWhatsAppMessage(words: String): String? {
+        val markers = listOf(
+            "send whatsapp message", "whatsapp message", "whatsapp la message",
+            "whatsapp-ல் message", "message on whatsapp saying", "whatsapp la"
+        )
+        val marker = markers.firstOrNull { words.contains(it) } ?: return null
+        var message = words.substringAfter(marker).trim()
+        message = message.replace(Regex("\\s+(send|send pannu|anuppu|anupu|அனுப்பு|அனுப்பி விடு)$"), "").trim()
+        return message
+    }
+
+    private fun extractAppName(words: String): String? {
+        val prefixes = listOf("open app ", "open ", "launch ", "start app ", "start ", "திற ")
+        val prefix = prefixes.firstOrNull { words.startsWith(it) } ?: return null
+        return words.removePrefix(prefix).trim().removeSuffix(" app").trim().takeIf { it.isNotBlank() }
     }
 
     private fun speak(text: String) {
