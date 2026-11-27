@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
-        panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up", 13f))
+        panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up, Pinch", 13f))
         panel.addView(label("VOICE COMMANDS", 20f))
         language = Spinner(this)
         language.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Tamil (Sri Lanka)", "Tamil (India)", "English / Tanglish"))
