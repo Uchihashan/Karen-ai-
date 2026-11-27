@@ -31,6 +31,8 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 
 A GitHub Actions workflow runs Gradle assembleDebug on pushes and pull requests and publishes the debug APK as a workflow artifact when the build succeeds.
 
+- Voice command recognition currently uses Android SpeechRecognizer plus local phrase matching; a conversational generative AI backend/API has not been connected yet.
+
 ## Planned next work
 
 1. Run CI and resolve compile/runtime issues.
