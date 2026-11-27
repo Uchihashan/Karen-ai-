@@ -207,9 +207,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun stopTracking() {
-        provider?.unbindAll(); active = false; preview.visibility = View.GONE
+        if (active) provider?.unbindAll()
+        provider = null
+        active = false
+        preview.visibility = View.GONE
         gestureText.text = "Detected gesture: none"
-        setStatus("Hand tracking stopped. Camera is off.")
+        setStatus("Hand tracking preview stopped.")
     }
 
     private fun askWakeListening() {
