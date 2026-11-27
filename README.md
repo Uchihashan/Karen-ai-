@@ -14,7 +14,7 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 - Optional foreground Hello Karen wake-listening service with a persistent microphone notification.
 - Tamil/Tanglish/English command phrases for Back, Home, scroll, volume, and media play/pause.
 - Android Accessibility service for user-enabled Back, Home, scrolling, and gesture dispatch.
-- Local spoken passphrase gate for commands, encrypted at rest with Android Keystore and required to replace/clear once enrolled.
+- Background wake commands require a locally enrolled spoken passphrase; it is encrypted at rest with Android Keystore and required to replace/clear once enrolled.
 - Text-to-speech responses.
 - Camera frames are processed in memory and are not saved by this app.
 
