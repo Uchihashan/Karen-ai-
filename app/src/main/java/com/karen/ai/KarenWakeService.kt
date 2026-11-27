@@ -85,7 +85,17 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) { scheduleRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 700) }
+                    override fun onError(error: Int) {
+                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            stopListening()
+                            return
+                        }
+                        if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                            locale = when (locale) { "ta-LK" -> "ta-IN"; "ta-IN" -> "en-US"; else -> "en-US" }
+                            getSharedPreferences("karen_settings", MODE_PRIVATE).edit().putString("voice_locale", locale).apply()
+                        }
+                        scheduleRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 900)
+                    }
                     override fun onResults(results: android.os.Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                         if (spoken.isNotBlank()) handleSpeech(spoken)
