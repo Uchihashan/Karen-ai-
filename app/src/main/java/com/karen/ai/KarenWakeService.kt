@@ -1,0 +1,207 @@
+package com.karen.ai
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+
+class KarenWakeService : Service(), TextToSpeech.OnInitListener {
+    private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var stopping = false
+    private var awakeUntil = 0L
+    private var unlockedUntil = 0L
+    private var locale = "ta-LK"
+
+    override fun onCreate() {
+        super.onCreate()
+        tts = TextToSpeech(this, this)
+        locale = getSharedPreferences("karen_settings", MODE_PRIVATE).getString("voice_locale", "ta-LK") ?: "ta-LK"
+        createNotification()
+        startRecognition()
+    }
+
+    private fun createNotification() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, "KAREN Wake Listening", NotificationManager.IMPORTANCE_LOW))
+        }
+        val notification = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("KAREN wake listening is ON")
+                .setContentText("Say “Hello Karen” to activate voice commands. Tap Stop in the app to turn it off.")
+                .setOngoing(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("KAREN wake listening is ON")
+                .setContentText("Say Hello Karen to activate voice commands.")
+                .setOngoing(true)
+                .build()
+        }
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        else startForeground(NOTIFICATION_ID, notification)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) stopListening()
+        return START_NOT_STICKY
+    }
+
+    private fun startRecognition() {
+        if (stopping) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            stopSelf()
+            return
+        }
+        try {
+            recognizer?.destroy()
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: android.os.Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) { scheduleRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 700) }
+                    override fun onResults(results: android.os.Bundle?) {
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        if (spoken.isNotBlank()) handleSpeech(spoken)
+                        scheduleRestart(500)
+                    }
+                    override fun onPartialResults(partialResults: android.os.Bundle?) {}
+                    override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 2)
+                }
+                sr.startListening(intent)
+            }
+        } catch (_: Exception) {
+            scheduleRestart(1500)
+        }
+    }
+
+    private fun scheduleRestart(delay: Long) {
+        if (!stopping) handler.postDelayed({ startRecognition() }, delay)
+    }
+
+    private fun handleSpeech(raw: String) {
+        val words = raw.lowercase().trim()
+        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) {
+            speak("KAREN wake listening stopped.")
+            stopListening()
+            return
+        }
+        val wake = words.contains("hello karen") || words.contains("ஹலோ கரென்") || words.contains("ஹலோ கேரன்")
+        if (wake) {
+            awakeUntil = System.currentTimeMillis() + 60_000L
+            val remainder = words.replace("hello karen", "").replace("ஹலோ கரென்", "").replace("ஹலோ கேரன்", "").trim()
+            if (remainder.isBlank()) {
+                speak("வணக்கம். சொல்லுங்கள்.")
+                return
+            }
+            executeRecognizedCommand(remainder)
+            return
+        }
+        if (System.currentTimeMillis() > awakeUntil) return
+        executeRecognizedCommand(words)
+    }
+
+    private fun executeRecognizedCommand(words: String) {
+        val prefs = getSharedPreferences("karen_settings", MODE_PRIVATE)
+        val phrase = prefs.getString("passphrase", "").orEmpty()
+        if (phrase.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
+            if (words == phrase) {
+                unlockedUntil = System.currentTimeMillis() + 120_000L
+                speak("Unlocked.")
+            }
+            return
+        }
+        val action = when {
+            listOf("scroll down", "swipe down", "keela scroll", "keela po", "கீழே போ", "கீழே scroll").any(words::contains) -> "SCROLL_DOWN"
+            listOf("scroll up", "swipe up", "mele scroll", "mele po", "மேலே போ", "மேலே scroll").any(words::contains) -> "SCROLL_UP"
+            listOf("go back", "back", "pinnadi", "திரும்பு", "பின்னால்").any(words::contains) -> "BACK"
+            listOf("go home", "home", "veetuku po", "முகப்பு", "வீட்டுக்கு போ").any(words::contains) -> "HOME"
+            listOf("volume up", "sound up", "volume kootu", "சத்தம் கூட்டு").any(words::contains) -> "VOLUME_UP"
+            listOf("volume down", "sound down", "volume kura", "சத்தம் குறை").any(words::contains) -> "VOLUME_DOWN"
+            listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
+            else -> null
+        } ?: return
+        val service = KarenAccessibilityService.instance
+        val success = when (action) {
+            "BACK" -> service?.goBack() ?: false
+            "HOME" -> service?.goHome() ?: false
+            "SCROLL_UP" -> service?.scroll(false) ?: false
+            "SCROLL_DOWN" -> service?.scroll(true) ?: false
+            "VOLUME_UP", "VOLUME_DOWN" -> {
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (action == "VOLUME_UP") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                true
+            }
+            else -> {
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+                true
+            }
+        }
+        speak(if (success) "Done." else "Enable KAREN Accessibility in Android Settings first.")
+    }
+
+    private fun speak(text: String) {
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "karen_wake_reply")
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val result = tts?.setLanguage(Locale("ta", "LK"))
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("ta", "IN"))
+        }
+    }
+
+    private fun stopListening() {
+        stopping = true
+        handler.removeCallbacksAndMessages(null)
+        try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) {}
+        recognizer = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        stopping = true
+        handler.removeCallbacksAndMessages(null)
+        recognizer?.destroy()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_STOP = "com.karen.ai.STOP_WAKE"
+        private const val CHANNEL = "karen_wake_channel"
+        private const val NOTIFICATION_ID = 4102
+    }
+}
