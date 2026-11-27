@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             else { KarenSecurity.clearPassphrase(this); currentPassphrase.text.clear(); passphrase.text.clear(); setStatus("Voice passphrase cleared.") }
         })
         panel.addView(label("Security: encrypted at rest with Android Keystore. This is still a spoken passphrase, not biometric voice identification; a recording or cloned voice may imitate it.", 12f))
-        panel.addView(label("Privacy: camera runs only while hand tracking is active in this app. No video is saved or uploaded.", 12f))
+        panel.addView(label("Privacy: camera runs only after you start preview or phone-wide gesture mode. No video is saved or uploaded by KAREN.", 12f))
         setContentView(ScrollView(this).apply { addView(panel); setFillViewport(true); setBackgroundColor(Color.rgb(8, 13, 28)) })
     }
 
