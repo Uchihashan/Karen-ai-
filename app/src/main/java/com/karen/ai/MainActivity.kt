@@ -53,8 +53,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         when (pending) {
-            "camera" -> if (result[Manifest.permission.CAMERA] == true) startTracking() else setStatus("Camera permission denied.")
-            "voice" -> if (result[Manifest.permission.RECORD_AUDIO] == true) listen() else setStatus("Microphone permission denied.")
+            "camera" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking() else setStatus("Camera permission denied.")
+            "voice" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen() else setStatus("Microphone permission denied.")
             "wake" -> if (result[Manifest.permission.RECORD_AUDIO] == true) {
                 startWakeListening()
                 if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Wake listening started, but notification permission is off. Android may hide its notification from the notification shade.")
