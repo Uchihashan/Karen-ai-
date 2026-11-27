@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
         panel.addView(label("Teach / change gesture action", 20f))
         mapping = Spinner(this)
-        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down"))
+        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
         panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up", 13f))
@@ -195,12 +195,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         "VICTORY" -> "HOME"
         "POINT" -> "SCROLL_UP"
         "THUMBS_UP" -> "VOLUME_UP"
+        "PINCH" -> "TAP_CENTER"
         else -> null
     }
 
     private fun saveMapping() {
         if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER")[mapping.selectedItemPosition]
         prefs().edit().putString("map_$currentGesture", action).apply()
         setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
     }
@@ -329,6 +330,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
             listOf("brightness up", "screen brighter", "velicham kootu", "வெளிச்சம் கூட்டு").any(words::contains) -> "BRIGHTNESS_UP"
             listOf("brightness down", "screen dim", "velicham kura", "வெளிச்சம் குறை").any(words::contains) -> "BRIGHTNESS_DOWN"
+            listOf("tap center", "click center", "nadula tap", "நடுவில் தட்டு").any(words::contains) -> "TAP_CENTER"
             else -> null
         }
         if (action == null) setStatus("Command not recognized yet. Try Back, Home, Scroll, Volume, or Media.")
@@ -355,6 +357,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
             "BRIGHTNESS_UP" -> changeBrightness(true)
             "BRIGHTNESS_DOWN" -> changeBrightness(false)
+            "TAP_CENTER" -> service?.tapCenter() ?: false
             else -> false
         }
         val message = when {
@@ -362,6 +365,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             action.startsWith("BRIGHTNESS") && !Settings.System.canWrite(this) -> "Allow Modify system settings for KAREN, then repeat the brightness command."
             action.startsWith("BRIGHTNESS") && success -> "Screen brightness changed."
             action == "MEDIA_TOGGLE" -> "Media command sent."
+            action == "TAP_CENTER" && success -> "Tapped the center of the screen."
             success -> "${action.replace('_', ' ')} done."
             else -> "Enable KAREN in Android Accessibility settings for phone-wide controls."
         }
