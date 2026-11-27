@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
         panel.addView(label("Teach / change gesture action", 20f))
         mapping = Spinner(this)
-        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center"))
+        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
         panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up/Down, Pinch", 13f))
@@ -223,7 +223,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun saveMapping() {
         if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
         prefs().edit().putString("map_$currentGesture", action).apply()
         setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
     }
@@ -349,6 +349,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
             listOf("brightness up", "screen brighter", "velicham kootu", "வெளிச்சம் கூட்டு").any(words::contains) -> "BRIGHTNESS_UP"
             listOf("brightness down", "screen dim", "velicham kura", "வெளிச்சம் குறை").any(words::contains) -> "BRIGHTNESS_DOWN"
+            listOf("auto brightness", "automatic brightness", "automatic velicham", "தானியங்கி வெளிச்சம்").any(words::contains) -> "BRIGHTNESS_AUTO"
             listOf("tap center", "click center", "nadula tap", "நடுவில் தட்டு").any(words::contains) -> "TAP_CENTER"
             else -> null
         }
@@ -376,12 +377,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
             "BRIGHTNESS_UP" -> changeBrightness(true)
             "BRIGHTNESS_DOWN" -> changeBrightness(false)
+            "BRIGHTNESS_AUTO" -> restoreAutoBrightness()
             "TAP_CENTER" -> service?.tapCenter() ?: false
             else -> false
         }
         val message = when {
             action.startsWith("VOLUME") -> if (action == "VOLUME_UP") "Volume up." else "Volume down."
             action.startsWith("BRIGHTNESS") && !Settings.System.canWrite(this) -> "Allow Modify system settings for KAREN, then repeat the brightness command."
+            action == "BRIGHTNESS_AUTO" && success -> "Automatic brightness restored."
             action.startsWith("BRIGHTNESS") && success -> "Screen brightness changed."
             action == "MEDIA_TOGGLE" -> "Media command sent."
             action == "TAP_CENTER" && success -> "Tapped the center of the screen."
@@ -401,6 +404,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         val next = (current + if (up) 32 else -32).coerceIn(10, 255)
         return Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
+    }
+
+    private fun restoreAutoBrightness(): Boolean {
+        if (!Settings.System.canWrite(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            return false
+        }
+        return Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
     }
 
     private fun prefs() = getSharedPreferences("karen_settings", MODE_PRIVATE)
