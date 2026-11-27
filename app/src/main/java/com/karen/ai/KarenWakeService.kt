@@ -116,6 +116,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
         val words = raw.lowercase().trim()
         if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) {
             speak("KAREN wake listening stopped.")
+            stopService(Intent(this, KarenGestureService::class.java))
             stopListening()
             return
         }
