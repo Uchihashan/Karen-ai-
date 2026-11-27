@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.provider.Settings
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -146,6 +147,8 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             listOf("volume up", "sound up", "volume kootu", "சத்தம் கூட்டு").any(words::contains) -> "VOLUME_UP"
             listOf("volume down", "sound down", "volume kura", "சத்தம் குறை").any(words::contains) -> "VOLUME_DOWN"
             listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
+            listOf("brightness up", "screen brighter", "velicham kootu", "வெளிச்சம் கூட்டு").any(words::contains) -> "BRIGHTNESS_UP"
+            listOf("brightness down", "screen dim", "velicham kura", "வெளிச்சம் குறை").any(words::contains) -> "BRIGHTNESS_DOWN"
             else -> null
         } ?: return
         val service = KarenAccessibilityService.instance
@@ -158,6 +161,16 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                 val audio = getSystemService(AUDIO_SERVICE) as AudioManager
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (action == "VOLUME_UP") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
                 true
+            }
+            "BRIGHTNESS_UP", "BRIGHTNESS_DOWN" -> {
+                if (!Settings.System.canWrite(this)) {
+                    speak("Open KAREN app and allow Modify system settings.")
+                    false
+                } else {
+                    val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                    val delta = if (action == "BRIGHTNESS_UP") 32 else -32
+                    Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (current + delta).coerceIn(10, 255))
+                }
             }
             else -> {
                 val audio = getSystemService(AUDIO_SERVICE) as AudioManager
