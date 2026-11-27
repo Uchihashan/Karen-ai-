@@ -91,7 +91,15 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                             return
                         }
                         if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-                            locale = when (locale) { "ta-LK" -> "ta-IN"; "ta-IN" -> "en-US"; else -> "en-US" }
+                            locale = when (locale) {
+                                "ta-LK" -> "ta-IN"
+                                "ta-IN" -> "en-US"
+                                else -> {
+                                    speak("This phone does not support the selected wake-listening language.")
+                                    stopListening()
+                                    return
+                                }
+                            }
                             getSharedPreferences("karen_settings", MODE_PRIVATE).edit().putString("voice_locale", locale).apply()
                         }
                         scheduleRestart(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 900)
