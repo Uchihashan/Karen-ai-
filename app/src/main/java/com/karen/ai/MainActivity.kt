@@ -148,11 +148,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         cameraExecutor.execute {
             try {
                 val file = File(filesDir, "hand_landmarker.task")
-                if (!file.exists() || file.length() < 100_000) {
-                    val conn = URL(HandGestureAnalyzer.MODEL_URL).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 15000; conn.readTimeout = 30000
-                    conn.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
-                    conn.disconnect()
+                if (!file.exists() || file.length() < 1_000_000L) {
+                    val temporary = File(filesDir, "hand_landmarker.task.download")
+                    temporary.delete()
+                    val connection = URL(HandGestureAnalyzer.MODEL_URL).openConnection() as HttpURLConnection
+                    try {
+                        connection.connectTimeout = 15000
+                        connection.readTimeout = 45000
+                        if (connection.responseCode !in 200..299) throw java.io.IOException("Model download failed")
+                        connection.inputStream.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
+                    } finally {
+                        connection.disconnect()
+                    }
+                    if (temporary.length() < 1_000_000L) {
+                        temporary.delete()
+                        throw java.io.IOException("Downloaded model is incomplete")
+                    }
+                    file.delete()
+                    if (!temporary.renameTo(file)) throw java.io.IOException("Could not save hand model")
                 }
                 val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
                 val options = HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
