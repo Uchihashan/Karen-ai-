@@ -25,7 +25,6 @@ import androidx.core.content.ContextCompat
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerOptions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -176,7 +175,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     if (!temporary.renameTo(file)) throw java.io.IOException("Could not save hand model")
                 }
                 val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
-                val options = HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
+                val options = HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
                     .setNumHands(1).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.55f)
                     .setMinTrackingConfidence(0.55f).build()
                 val model = HandLandmarker.createFromOptions(this, options)
