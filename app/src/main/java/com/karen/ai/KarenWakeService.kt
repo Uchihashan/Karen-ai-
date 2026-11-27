@@ -135,7 +135,8 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun handleSpeech(raw: String) {
-        val words = raw.lowercase().trim()
+        val rawText = raw.trim()
+        val words = rawText.lowercase()
         if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) {
             speak("KAREN wake listening stopped.")
             sendBroadcast(Intent(ACTION_GOODBYE).setPackage(packageName))
@@ -152,18 +153,22 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
                 .replace("ஹலோ கரென்", "").replace("ஹலோ கேரன்", "")
                 .replace(Regex("\\bkaren\\b"), "")
                 .replace("கரென்", "").replace("கேரன்", "").trim()
+            val originalRemainder = rawText
+                .replace(Regex("hello karen", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("ஹலோ கரென்|ஹலோ கேரன்|கரென்|கேரன்"), "")
+                .replace(Regex("\\bkaren\\b", RegexOption.IGNORE_CASE), "").trim()
             if (remainder.isBlank()) {
                 speak("வணக்கம். சொல்லுங்கள்.")
                 return
             }
-            executeRecognizedCommand(remainder)
+            executeRecognizedCommand(remainder, originalRemainder)
             return
         }
         if (System.currentTimeMillis() > awakeUntil) return
-        executeRecognizedCommand(words)
+        executeRecognizedCommand(words, rawText)
     }
 
-    private fun executeRecognizedCommand(words: String) {
+    private fun executeRecognizedCommand(words: String, original: String = words) {
         val prefs = getSharedPreferences("karen_settings", MODE_PRIVATE)
         val phrase = KarenSecurity.getPassphrase(this)
         if (phrase.isBlank()) {
@@ -174,10 +179,12 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             if (words == phrase) {
                 unlockedUntil = System.currentTimeMillis() + 120_000L
                 speak("Unlocked.")
+            } else {
+                speak("Please say your KAREN voice passphrase first.")
             }
             return
         }
-        if (handlePhoneAndMessagingCommands(words)) return
+        if (handlePhoneAndMessagingCommands(words, original)) return
         val action = when {
             listOf("recent apps", "open recent", "show recent", "app history", "multitasking", "சமீபத்திய செயலிகள்", "முன்பு பார்த்த app").any(words::contains) -> "RECENTS"
             listOf("scroll down", "swipe down", "keela scroll", "keela po", "கீழே போ", "கீழே scroll").any(words::contains) -> "SCROLL_DOWN"
@@ -233,7 +240,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
         speak(reply)
     }
 
-    private fun handlePhoneAndMessagingCommands(words: String): Boolean {
+    private fun handlePhoneAndMessagingCommands(words: String, original: String): Boolean {
         val answerCall = listOf("answer call", "pick up call", "accept call", "answer the phone", "call eduthu", "அழைப்பை எடு", "கால் எடு").any(words::contains)
         val endCall = listOf("end the call", "end call", "hang up", "disconnect call", "cut the call", "call cut", "அழைப்பை துண்டி", "கால் கட்").any(words::contains)
         if (answerCall) {
@@ -266,7 +273,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
             return true
         }
 
-        val message = extractWhatsAppMessage(words)
+        val message = extractWhatsAppMessage(original)
         if (message != null) {
             if (message.isBlank()) {
                 speak("Tell me the message after saying WhatsApp message.")
@@ -297,14 +304,16 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
         return false
     }
 
-    private fun extractWhatsAppMessage(words: String): String? {
+    private fun extractWhatsAppMessage(original: String): String? {
         val markers = listOf(
-            "send whatsapp message", "whatsapp message", "whatsapp la message",
-            "whatsapp-ல் message", "message on whatsapp saying", "whatsapp la"
+            "send whatsapp message", "send a whatsapp message", "whatsapp message",
+            "whatsapp la message", "whatsapp-ல் message", "message on whatsapp saying", "whatsapp la"
         )
-        val marker = markers.firstOrNull { words.contains(it) } ?: return null
-        var message = words.substringAfter(marker).trim()
-        message = message.replace(Regex("\\s+(send|send pannu|anuppu|anupu|அனுப்பு|அனுப்பி விடு)$"), "").trim()
+        val normalized = original.lowercase()
+        val marker = markers.firstOrNull { normalized.contains(it) } ?: return null
+        val start = normalized.indexOf(marker) + marker.length
+        var message = original.substring(start).trim()
+        message = message.replace(Regex("\\s+(send|send pannu|anuppu|anupu|அனுப்பு|அனுப்பி விடு)$", RegexOption.IGNORE_CASE), "").trim()
         return message
     }
 
