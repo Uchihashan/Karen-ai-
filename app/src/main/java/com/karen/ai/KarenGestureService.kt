@@ -137,6 +137,7 @@ class KarenGestureService : LifecycleService() {
             "HOME" -> service?.goHome()
             "SCROLL_UP" -> service?.scroll(false)
             "SCROLL_DOWN" -> service?.scroll(true)
+            "TAP_CENTER" -> service?.tapCenter()
             "VOLUME_UP", "VOLUME_DOWN" -> {
                 val audio = getSystemService(AUDIO_SERVICE) as AudioManager
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (action == "VOLUME_UP") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
@@ -162,6 +163,7 @@ class KarenGestureService : LifecycleService() {
         "VICTORY" -> "HOME"
         "POINT" -> "SCROLL_UP"
         "THUMBS_UP" -> "VOLUME_UP"
+        "PINCH" -> "TAP_CENTER"
         else -> null
     }
 
