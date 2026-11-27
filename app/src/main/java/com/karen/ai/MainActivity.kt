@@ -77,6 +77,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 startBackgroundGestures()
                 if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Gesture control started, but notification permission is off. Android may hide its notification from the notification shade.")
             } else setStatus("Camera permission denied. Phone-wide gestures were not started.")
+            "full_mode" -> {
+                val cameraOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                if (cameraOk) startBackgroundGestures()
+                if (micOk) startWakeListening()
+                if (!cameraOk || !micOk) setStatus("Full Control Mode needs both camera and microphone permissions.")
+                else if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Control Mode started, but notification permission is off.")
+            }
         }
         pending = ""
     }
@@ -117,6 +125,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(gestureText)
         panel.addView(button("Start hand tracking preview") { askCamera() })
         panel.addView(button("Stop hand tracking preview") { stopTracking() })
+        panel.addView(button("Start full Control Mode (camera + voice)") { askFullControlMode() })
+        panel.addView(button("Stop all Control Mode") { stopAllControlMode() })
         panel.addView(button("Enable gestures across apps") { askBackgroundGestures() })
         panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
         panel.addView(label("Teach / change gesture action", 20f))
@@ -305,6 +315,28 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun stopWakeListening() {
         stopService(Intent(this, KarenWakeService::class.java))
         setStatus("Wake listening stop requested.")
+    }
+
+    private fun askFullControlMode() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available on this phone."); return }
+        val requested = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.CAMERA)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (requested.isEmpty()) {
+            startBackgroundGestures()
+            startWakeListening()
+        } else {
+            pending = "full_mode"
+            permissionRequest.launch(requested.toTypedArray())
+        }
+    }
+
+    private fun stopAllControlMode() {
+        stopTracking()
+        stopBackgroundGestures()
+        stopWakeListening()
+        setStatus("KAREN Control Mode is OFF. Camera and microphone services stopped.")
     }
 
     private fun askBackgroundGestures() {
