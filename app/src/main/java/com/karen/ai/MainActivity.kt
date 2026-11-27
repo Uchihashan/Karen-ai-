@@ -55,8 +55,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when (pending) {
             "camera" -> if (result[Manifest.permission.CAMERA] == true) startTracking() else setStatus("Camera permission denied.")
             "voice" -> if (result[Manifest.permission.RECORD_AUDIO] == true) listen() else setStatus("Microphone permission denied.")
-            "wake" -> if (result[Manifest.permission.RECORD_AUDIO] == true) startWakeListening() else setStatus("Microphone permission denied. Wake listening was not started.")
-            "bg_gesture" -> if (result[Manifest.permission.CAMERA] == true) startBackgroundGestures() else setStatus("Camera permission denied. Phone-wide gestures were not started.")
+            "wake" -> if (result[Manifest.permission.RECORD_AUDIO] == true) {
+                startWakeListening()
+                if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Wake listening started, but notification permission is off. Android may hide its notification from the notification shade.")
+            } else setStatus("Microphone permission denied. Wake listening was not started.")
+            "bg_gesture" -> if (result[Manifest.permission.CAMERA] == true) {
+                startBackgroundGestures()
+                if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Gesture control started, but notification permission is off. Android may hide its notification from the notification shade.")
+            } else setStatus("Camera permission denied. Phone-wide gestures were not started.")
         }
         pending = ""
     }
@@ -232,14 +238,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun askWakeListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startWakeListening()
-        } else {
-            pending = "wake"
-            val requested = mutableListOf(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-            permissionRequest.launch(requested.toTypedArray())
-        }
+        val requested = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (requested.isEmpty()) startWakeListening()
+        else { pending = "wake"; permissionRequest.launch(requested.toTypedArray()) }
     }
 
     private fun startWakeListening() {
@@ -260,14 +263,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun askBackgroundGestures() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            startBackgroundGestures()
-        } else {
-            pending = "bg_gesture"
-            val requested = mutableListOf(Manifest.permission.CAMERA)
-            if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-            permissionRequest.launch(requested.toTypedArray())
-        }
+        val requested = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (requested.isEmpty()) startBackgroundGestures()
+        else { pending = "bg_gesture"; permissionRequest.launch(requested.toTypedArray()) }
     }
 
     private fun startBackgroundGestures() {
