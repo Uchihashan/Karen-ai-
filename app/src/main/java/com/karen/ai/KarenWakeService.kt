@@ -137,7 +137,7 @@ class KarenWakeService : Service(), TextToSpeech.OnInitListener {
 
     private fun executeRecognizedCommand(words: String) {
         val prefs = getSharedPreferences("karen_settings", MODE_PRIVATE)
-        val phrase = prefs.getString("passphrase", "").orEmpty()
+        val phrase = KarenSecurity.getPassphrase(this)
         if (phrase.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
             if (words == phrase) {
                 unlockedUntil = System.currentTimeMillis() + 120_000L
