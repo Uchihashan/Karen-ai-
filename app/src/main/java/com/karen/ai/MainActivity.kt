@@ -2,6 +2,9 @@ package com.karen.ai
 
 import android.Manifest
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
@@ -53,6 +56,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var previewAnalyzer: HandGestureAnalyzer? = null
     private var unlockedUntil = 0L
     private var pending = ""
+    private val goodbyeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            stopTracking()
+            stopBackgroundGestures()
+            stopWakeListening()
+            setStatus("KAREN is off. Camera and wake listening stopped.")
+        }
+    }
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         when (pending) {
@@ -74,6 +85,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         buildUi()
+        ContextCompat.registerReceiver(this, goodbyeReceiver, IntentFilter(KarenWakeService.ACTION_GOODBYE), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     private fun buildUi() {
@@ -461,6 +473,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     override fun onPause() { super.onPause(); if (active) stopTracking() }
     override fun onDestroy() {
+        unregisterReceiver(goodbyeReceiver)
         provider?.unbindAll(); tracker?.close(); recognizer?.destroy(); tts?.shutdown(); cameraExecutor.shutdown()
         super.onDestroy()
     }
