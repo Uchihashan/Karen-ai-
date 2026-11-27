@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(label("Current device commands use local phrase matching with Android speech recognition. A generative AI model/API is not connected yet.", 12f))
         panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
         panel.addView(button("Stop wake listening") { stopWakeListening() })
-        panel.addView(label("Wake listening uses your Android speech-recognition provider. Offline support depends on your phone; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
+        panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
         panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         panel.addView(label("OPTIONAL VOICE PASSPHRASE", 20f))
         currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; singleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
