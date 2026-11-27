@@ -20,7 +20,6 @@ import androidx.lifecycle.LifecycleService
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerOptions
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -100,7 +99,7 @@ class KarenGestureService : LifecycleService() {
                     if (!temporary.renameTo(file)) throw java.io.IOException("Could not save hand model")
                 }
                 val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
-                val options = HandLandmarkerOptions.builder()
+                val options = HandLandmarker.HandLandmarkerOptions.builder()
                     .setBaseOptions(base)
                     .setRunningMode(RunningMode.VIDEO)
                     .setNumHands(1)
