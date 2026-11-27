@@ -6,7 +6,6 @@ import androidx.camera.core.ImageProxy
 import com.google.mediapipe.framework.image.MediaImageBuilder
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
-import kotlin.math.hypot
 
 class HandGestureAnalyzer(
     private val landmarker: HandLandmarker,
@@ -48,7 +47,9 @@ class HandGestureAnalyzer(
         val ring = up(16, 14)
         val pinky = up(20, 18)
         val thumb = p[4].y() < p[3].y() && kotlin.math.abs(p[4].x() - p[2].x()) > 0.06f
-        val pinch = hypot(p[4].x() - p[8].x(), p[4].y() - p[8].y()) < 0.055f
+        val dx = p[4].x() - p[8].x()
+        val dy = p[4].y() - p[8].y()
+        val pinch = dx * dx + dy * dy < 0.003025f
         return when {
             pinch -> "PINCH"
             index && middle && ring && pinky -> "OPEN_PALM"
