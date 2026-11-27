@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             provider?.unbindAll()
             provider = null
             previewAnalyzer = null
-            latestPose = null
+            poseSamples.clear()
             active = false
             preview.visibility = View.GONE
         }
