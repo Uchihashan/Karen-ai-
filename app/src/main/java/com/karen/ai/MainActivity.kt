@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     conn.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
                     conn.disconnect()
                 }
-                val base = BaseOptions.builder().setModelAssetBuffer(ByteBuffer.wrap(file.readBytes())).build()
+                val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
                 val options = HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
                     .setNumHands(1).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.55f)
                     .setMinTrackingConfidence(0.55f).build()
@@ -243,6 +243,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun startBackgroundGestures() {
         if (active) {
             provider?.unbindAll()
+            provider = null
             active = false
             preview.visibility = View.GONE
         }
@@ -376,6 +377,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("ta", "IN"))
         }
     }
+    private fun directBuffer(bytes: ByteArray): ByteBuffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     override fun onPause() { super.onPause(); if (active) stopTracking() }
     override fun onDestroy() {
