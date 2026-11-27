@@ -296,6 +296,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
         val message = when {
             action.startsWith("VOLUME") -> if (action == "VOLUME_UP") "Volume up." else "Volume down."
+            action.startsWith("BRIGHTNESS") && !Settings.System.canWrite(this) -> "Allow Modify system settings for KAREN, then repeat the brightness command."
+            action.startsWith("BRIGHTNESS") && success -> "Screen brightness changed."
             action == "MEDIA_TOGGLE" -> "Media command sent."
             success -> "${action.replace('_', ' ')} done."
             else -> "Enable KAREN in Android Accessibility settings for phone-wide controls."
@@ -307,7 +309,6 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun changeBrightness(up: Boolean): Boolean {
         if (!Settings.System.canWrite(this)) {
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
-            setStatus("Allow Modify system settings for KAREN, then repeat the brightness command.")
             return false
         }
         val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
