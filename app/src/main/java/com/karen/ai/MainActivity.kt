@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "camera" -> if (result[Manifest.permission.CAMERA] == true) startTracking() else setStatus("Camera permission denied.")
             "voice" -> if (result[Manifest.permission.RECORD_AUDIO] == true) listen() else setStatus("Microphone permission denied.")
             "wake" -> if (result[Manifest.permission.RECORD_AUDIO] == true) startWakeListening() else setStatus("Microphone permission denied. Wake listening was not started.")
+            "bg_gesture" -> if (result[Manifest.permission.CAMERA] == true) startBackgroundGestures() else setStatus("Camera permission denied. Phone-wide gestures were not started.")
         }
         pending = ""
     }
@@ -92,8 +93,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(preview)
         gestureText = label("Detected gesture: none")
         panel.addView(gestureText)
-        panel.addView(button("Start hand tracking") { askCamera() })
-        panel.addView(button("Stop hand tracking") { stopTracking() })
+        panel.addView(button("Start hand tracking preview") { askCamera() })
+        panel.addView(button("Stop hand tracking preview") { stopTracking() })
+        panel.addView(button("Enable gestures across apps") { askBackgroundGestures() })
+        panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
         panel.addView(label("Teach / change gesture action", 20f))
         mapping = Spinner(this)
         mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down"))
@@ -225,6 +228,32 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setStatus("Wake listening stop requested.")
     }
 
+    private fun askBackgroundGestures() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startBackgroundGestures()
+        } else {
+            pending = "bg_gesture"
+            val requested = mutableListOf(Manifest.permission.CAMERA)
+            if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+            permissionRequest.launch(requested.toTypedArray())
+        }
+    }
+
+    private fun startBackgroundGestures() {
+        try {
+            val intent = Intent(this, KarenGestureService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+            setStatus("Phone-wide gesture control starting. Android will show a persistent camera notification.")
+        } catch (e: Exception) {
+            setStatus("Could not start phone-wide gestures: ${e.message ?: "Android blocked camera access"}")
+        }
+    }
+
+    private fun stopBackgroundGestures() {
+        stopService(Intent(this, KarenGestureService::class.java))
+        setStatus("Phone-wide gesture stop requested. Camera will turn off.")
+    }
+
     private fun askMicrophone() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
@@ -265,7 +294,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun handleSpeech(raw: String) {
         val words = raw.lowercase().trim()
         if (words.contains("hello karen") || words.contains("ஹலோ கரென்")) { setStatus("வணக்கம்! KAREN தயார்."); return }
-        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); setStatus("KAREN நிறுத்தப்பட்டது."); return }
+        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); stopBackgroundGestures(); setStatus("KAREN நிறுத்தப்பட்டது."); return }
         val lock = prefs().getString("passphrase", "").orEmpty()
         if (lock.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
             if (words == lock) { unlockedUntil = System.currentTimeMillis() + 120000; setStatus("Unlocked for two minutes."); }
