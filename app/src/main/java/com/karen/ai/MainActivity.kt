@@ -124,6 +124,14 @@ private fun ChatPage() {
     var message by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(store.readChat()) }
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = {
+                store.clearChat()
+                history = emptyList()
+            }, enabled = history.isNotEmpty()) {
+                Text("Clear chat history", color = Accent)
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (history.isEmpty()) item { Text("Start chatting with KAREN.", color = Soft) }
             items(history) { entry ->
