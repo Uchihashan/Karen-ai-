@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
-import androidx.camera.core.toBitmap
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
@@ -20,9 +19,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MediaImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -102,12 +102,17 @@ fun HandGestureScreen() {
                         val provider = providerFuture.get()
                         val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
                         val analysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                            .build()
                         analysis.setAnalyzer(executor) { proxy ->
                             try {
-                                val bitmap = proxy.toBitmap()
-                                val mpImage = BitmapImageBuilder(bitmap).build()
-                                landmarker?.detectAsync(mpImage, SystemClock.uptimeMillis())
+                                val mediaImage = proxy.image ?: return@setAnalyzer
+                                val mpImage = MediaImageBuilder(mediaImage).build()
+                                val processingOptions = ImageProcessingOptions.builder()
+                                    .setRotationDegrees(proxy.imageInfo.rotationDegrees)
+                                    .build()
+                                landmarker?.detectAsync(mpImage, processingOptions, SystemClock.uptimeMillis())
                             } catch (_: Exception) {
                                 // Drop malformed frames; camera analysis must keep flowing.
                             } finally {
