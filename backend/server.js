@@ -7,6 +7,7 @@ app.use(express.json({ limit: "32kb" }));
 const PORT = Number(process.env.PORT || 10000);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
+const KAREN_APP_TOKEN = process.env.KAREN_APP_TOKEN || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
 const WINDOW_MS = 60 * 60 * 1000;
@@ -14,6 +15,15 @@ const MAX_REQUESTS = Number(process.env.RATE_LIMIT_PER_HOUR || 30);
 const requests = new Map();
 
 const SYSTEM_PROMPT = `You are KAREN, a helpful personal AI assistant. You can communicate naturally in Tamil, Sri Lankan Tamil, Tanglish, and English. Reply in the language and script the user uses. Be clear, practical, respectful, and concise. Never claim to have performed phone actions, accessed private data, or completed tasks unless the app explicitly confirms it. Do not ask for passwords, API keys, or sensitive authentication secrets.`;
+
+function requireAppToken(req, res, next) {
+  if (!KAREN_APP_TOKEN) return res.status(503).json({ error: "KAREN app access is not configured yet." });
+  const supplied = req.get("x-karen-token") || "";
+  if (supplied.length !== KAREN_APP_TOKEN.length || supplied !== KAREN_APP_TOKEN) {
+    return res.status(401).json({ error: "KAREN app token is invalid." });
+  }
+  next();
+}
 
 function rateLimit(req, res, next) {
   const key = req.ip || req.socket.remoteAddress || "unknown";
@@ -96,11 +106,12 @@ app.get("/health", (_req, res) => {
   res.json({
     ok: true,
     service: "karen-ai-brain",
+    appAccessConfigured: Boolean(KAREN_APP_TOKEN),
     providers: { geminiConfigured: Boolean(GEMINI_API_KEY), openaiConfigured: Boolean(OPENAI_API_KEY) },
   });
 });
 
-app.post("/v1/chat", rateLimit, async (req, res) => {
+app.post("/v1/chat", requireAppToken, rateLimit, async (req, res) => {
   let messages;
   try {
     messages = normalizeMessages(req.body?.messages);
