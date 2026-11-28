@@ -169,8 +169,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             else { KarenSecurity.saveAppToken(this, token); aiTokenInput.text.clear(); setStatus("AI access token encrypted and saved on this phone.") }
         })
         panel.addView(button("Clear AI access token") { KarenSecurity.clearAppToken(this); aiTokenInput.text.clear(); setStatus("AI access token cleared.") })
-        aiConversation = label("KAREN: வணக்கம்! என்ன உதவி வேண்டும்?")
+        aiConversation = label("")
         panel.addView(aiConversation)
+        renderAiHistory()
         aiMessageInput = EditText(this).apply {
             hint = "Ask KAREN in Tamil, Tanglish, or English..."
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
@@ -468,8 +469,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             listOf("tap center", "click center", "nadula tap", "நடுவில் தட்டு").any(words::contains) -> "TAP_CENTER"
             else -> null
         }
-        if (action == null) setStatus("Command not recognized yet. Try Back, Home, Scroll, Volume, or Media.")
-        else perform(action, false)
+        if (action == null) {
+            if (KarenSecurity.getAppToken(this).isNotBlank()) {
+                aiMessageInput.setText(raw)
+                sendAiMessage()
+            } else setStatus("Command not recognized. Save the private AI token to chat with KAREN.")
+        } else perform(action, false)
     }
 
     private fun loadAiHistory() {
