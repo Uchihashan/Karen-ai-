@@ -1,516 +1,183 @@
 package com.karen.ai
 
-import android.Manifest
-import android.content.Intent
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.os.Bundle
-import android.os.Build
-import android.net.Uri
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.provider.Settings
-import android.view.View
-import android.graphics.Color
-import android.content.res.ColorStateList
-import android.widget.*
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.*
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.core.content.ContextCompat
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.vision.core.RunningMode
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.nio.ByteBuffer
-import java.util.Locale
-import java.util.concurrent.Executors
-import java.util.concurrent.ConcurrentLinkedDeque
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
-    private lateinit var status: TextView
-    private lateinit var gestureText: TextView
-    private lateinit var preview: PreviewView
-    private lateinit var mapping: Spinner
-    private lateinit var language: Spinner
-    private lateinit var passphrase: EditText
-    private lateinit var currentPassphrase: EditText
-    private lateinit var customGestureName: EditText
-    private val cameraExecutor = Executors.newSingleThreadExecutor()
-    private var provider: ProcessCameraProvider? = null
-    private var tracker: HandLandmarker? = null
-    private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    private var active = false
-    private var currentGesture = ""
-    private val poseSamples = ConcurrentLinkedDeque<FloatArray>()
-    private var previewAnalyzer: HandGestureAnalyzer? = null
-    private var unlockedUntil = 0L
-    private var pending = ""
-    private val goodbyeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            stopTracking()
-            stopBackgroundGestures()
-            stopWakeListening()
-            setStatus("KAREN is off. Camera and wake listening stopped.")
-        }
-    }
+private val Ink = Color(0xFF080D18)
+private val Panel = Color(0xFF111B2C)
+private val Accent = Color(0xFF54D9E8)
+private val Soft = Color(0xFF9FB4C9)
 
-    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        when (pending) {
-            "camera" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking() else setStatus("Camera permission denied.")
-            "voice" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen() else setStatus("Microphone permission denied.")
-            "wake" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startWakeListening()
-                if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Wake listening started, but notification permission is off. Android may hide its notification from the notification shade.")
-            } else setStatus("Microphone permission denied. Wake listening was not started.")
-            "bg_gesture" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                startBackgroundGestures()
-                if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Gesture control started, but notification permission is off. Android may hide its notification from the notification shade.")
-            } else setStatus("Camera permission denied. Phone-wide gestures were not started.")
-            "full_mode" -> {
-                val cameraOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                if (cameraOk) startBackgroundGestures()
-                if (micOk) startWakeListening()
-                if (!cameraOk || !micOk) setStatus("Full Control Mode needs both camera and microphone permissions.")
-                else if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Control Mode started, but notification permission is off.")
-            }
-        }
-        pending = ""
-    }
+enum class KarenPage(val title: String, val subtitle: String) {
+    HOME("KAREN", "Your AI companion"),
+    CHAT("Chat", "Talk with KAREN"),
+    VOICE("Voice Assistant", "Wake word, listening and spoken replies"),
+    MEMORY("Memory", "Conversation history and saved memories"),
+    FACE("Face & Emotion", "Camera-based face and expression analysis"),
+    HANDS("Hand Gestures", "Hand and finger command controls"),
+    APPS("App Control", "Phone actions with your permission"),
+    SETTINGS("Settings", "Voice, camera, avatar and privacy"),
+    OFFLINE("Offline Mode", "On-device capabilities and availability"),
+    AVATAR("3D AI Model", "Avatar engine and tracking configuration")
+}
 
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tts = TextToSpeech(this, this)
-        buildUi()
-        ContextCompat.registerReceiver(this, goodbyeReceiver, IntentFilter(KarenWakeService.ACTION_GOODBYE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        setContent { KarenApp() }
     }
+}
 
-    private fun buildUi() {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 32, 28, 32)
-            setBackgroundColor(Color.rgb(8, 13, 28))
-        }
-        fun label(s: String, size: Float = 16f) = TextView(this).apply {
-            text = s
-            textSize = size
-            setTextColor(Color.rgb(225, 238, 250))
-            setPadding(0, 12, 0, 8)
-        }
-        fun button(s: String, click: () -> Unit) = Button(this).apply {
-            text = s
-            setTextColor(Color.rgb(5, 16, 28))
-            backgroundTintList = ColorStateList.valueOf(Color.rgb(0, 215, 255))
-            setOnClickListener { click() }
-        }
-        panel.addView(label("KAREN AI", 32f).apply { setTextColor(Color.rgb(0, 215, 255)) })
-        panel.addView(label("Tamil • Tanglish • English assistant"))
-        status = label("Control Mode OFF. Camera and microphone are inactive.").apply { setTextColor(Color.rgb(0, 215, 255)) }
-        panel.addView(status)
-        panel.addView(label("HAND GESTURE CONTROL", 20f))
-        preview = PreviewView(this).apply { visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(-1, dp(230)) }
-        panel.addView(preview)
-        gestureText = label("Detected gesture: none")
-        panel.addView(gestureText)
-        panel.addView(button("Start hand tracking preview") { askCamera() })
-        panel.addView(button("Stop hand tracking preview") { stopTracking() })
-        panel.addView(button("Start full Control Mode (camera + voice)") { askFullControlMode() })
-        panel.addView(button("Stop all Control Mode") { stopAllControlMode() })
-        panel.addView(button("Enable gestures across apps") { askBackgroundGestures() })
-        panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
-        panel.addView(label("Teach / change gesture action", 20f))
-        mapping = Spinner(this)
-        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
-        panel.addView(mapping)
-        panel.addView(button("Save action for current gesture") { saveMapping() })
-        customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
-        panel.addView(customGestureName)
-        panel.addView(button("Teach and save this pose as a custom gesture") { saveCustomGesture() })
-        panel.addView(label("Hold a distinct hand pose steadily for about one second, name it, and choose its action. Custom poses are stored on this phone.", 12f))
-        panel.addView(label("Built-in recognition: Open Palm, Fist, Victory, Point, Thumbs Up/Down, Pinch", 13f))
-        panel.addView(label("VOICE COMMANDS", 20f))
-        language = Spinner(this)
-        language.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Tamil (Sri Lanka)", "Tamil (India)", "English / Tanglish"))
-        panel.addView(language)
-        panel.addView(button("Speak a command") { askMicrophone() })
-        panel.addView(label("Current device commands use local phrase matching with Android speech recognition. A generative AI model/API is not connected yet.", 12f))
-        panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
-        panel.addView(button("Stop wake listening") { stopWakeListening() })
-        panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
-        panel.addView(button("Enable phone-wide controls") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-        panel.addView(label("VOICE PASSPHRASE FOR WAKE CONTROL", 20f))
-        panel.addView(label("Security note: this checks a spoken phrase, not your unique voice biometrics. Anyone who knows or replays the phrase may unlock commands. Do not use it as high-security authentication.", 12f))
-        currentPassphrase = EditText(this).apply { hint = "Current passphrase (needed to replace)"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
-        panel.addView(currentPassphrase)
-        passphrase = EditText(this).apply { hint = "New private unlock phrase"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
-        panel.addView(passphrase)
-        panel.addView(button("Save / replace voice passphrase") {
-            val existing = KarenSecurity.getPassphrase(this)
-            val oldInput = currentPassphrase.text.toString().trim().lowercase()
-            val value = passphrase.text.toString().trim().lowercase()
-            if (existing.isNotBlank() && oldInput != existing) setStatus("Enter the current passphrase before changing it.")
-            else if (value.length < 4) setStatus("New passphrase must contain at least four characters.")
-            else { KarenSecurity.savePassphrase(this, value); passphrase.text.clear(); currentPassphrase.text.clear(); setStatus("Passphrase encrypted with Android Keystore. Say it to unlock commands for two minutes.") }
-        })
-        panel.addView(button("Clear voice passphrase") {
-            val existing = KarenSecurity.getPassphrase(this)
-            if (existing.isNotBlank() && currentPassphrase.text.toString().trim().lowercase() != existing) setStatus("Enter the current passphrase before clearing it.")
-            else { KarenSecurity.clearPassphrase(this); currentPassphrase.text.clear(); passphrase.text.clear(); setStatus("Voice passphrase cleared.") }
-        })
-        panel.addView(label("Security: encrypted at rest with Android Keystore. This is still a spoken passphrase, not biometric voice identification; a recording or cloned voice may imitate it.", 12f))
-        panel.addView(label("Privacy: camera runs only after you start preview or phone-wide gesture mode. No video is saved or uploaded by KAREN.", 12f))
-        setContentView(ScrollView(this).apply { addView(panel); setFillViewport(true); setBackgroundColor(Color.rgb(8, 13, 28)) })
-    }
-
-    private fun askCamera() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking()
-        else { pending = "camera"; permissionRequest.launch(arrayOf(Manifest.permission.CAMERA)) }
-    }
-
-    private fun startTracking() {
-        if (active) return
-        stopService(Intent(this, KarenGestureService::class.java))
-        preview.visibility = View.VISIBLE
-        setStatus("Downloading hand-tracking model if needed...")
-        cameraExecutor.execute {
-            try {
-                val file = File(filesDir, "hand_landmarker.task")
-                if (!file.exists() || file.length() < 1_000_000L) {
-                    val temporary = File(filesDir, "hand_landmarker.task.download")
-                    temporary.delete()
-                    val connection = URL(HandGestureAnalyzer.MODEL_URL).openConnection() as HttpURLConnection
-                    try {
-                        connection.connectTimeout = 15000
-                        connection.readTimeout = 45000
-                        if (connection.responseCode !in 200..299) throw java.io.IOException("Model download failed")
-                        connection.inputStream.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-                    } finally {
-                        connection.disconnect()
-                    }
-                    if (temporary.length() < 1_000_000L) {
-                        temporary.delete()
-                        throw java.io.IOException("Downloaded model is incomplete")
-                    }
-                    file.delete()
-                    if (!temporary.renameTo(file)) throw java.io.IOException("Could not save hand model")
+@Composable
+private fun KarenApp() {
+    var page by remember { mutableStateOf(KarenPage.HOME) }
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Accent, background = Ink, surface = Panel,
+            onPrimary = Ink, onBackground = Color.White, onSurface = Color.White
+        )
+    ) {
+        Row(Modifier.fillMaxSize().background(Ink)) {
+            NavigationRail(containerColor = Ink, header = {
+                Text("K", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(vertical = 18.dp))
+            }) {
+                listOf(KarenPage.HOME, KarenPage.CHAT, KarenPage.VOICE, KarenPage.MEMORY,
+                    KarenPage.FACE, KarenPage.HANDS, KarenPage.APPS, KarenPage.SETTINGS,
+                    KarenPage.OFFLINE, KarenPage.AVATAR).forEach { item ->
+                    NavigationRailItem(
+                        selected = page == item,
+                        onClick = { page = item },
+                        icon = { Icon(pageIcon(item), contentDescription = item.title) },
+                        label = { Text(item.title.take(7), fontSize = 9.sp) },
+                        alwaysShowLabel = false,
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = Accent, indicatorColor = Panel,
+                            unselectedIconColor = Soft
+                        )
+                    )
                 }
-                val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
-                val options = HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
-                    .setNumHands(1).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.55f)
-                    .setMinTrackingConfidence(0.55f).build()
-                val model = HandLandmarker.createFromOptions(this, options)
-                runOnUiThread { tracker?.close(); tracker = model; bindCamera(model) }
-            } catch (e: Exception) {
-                runOnUiThread { preview.visibility = View.GONE; setStatus("Hand tracking setup failed: ${e.message ?: "check internet"}") }
             }
-        }
-    }
-
-    private fun bindCamera(model: HandLandmarker) {
-        val future = ProcessCameraProvider.getInstance(this)
-        future.addListener({
-            try {
-                val cam = future.get(); provider = cam
-                val pv = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
-                val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-                val analyzer = HandGestureAnalyzer(
-                    model,
-                    onGesture = { g -> runOnUiThread { onGesture(g) } },
-                    initialCustomTemplates = KarenGestureStore.load(this),
-                    onPose = { pose ->
-                        poseSamples.addLast(pose.copyOf())
-                        while (poseSamples.size > 20) poseSamples.pollFirst()
-                    }
-                )
-                previewAnalyzer = analyzer
-                analysis.setAnalyzer(cameraExecutor, analyzer)
-                cam.unbindAll()
-                cam.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, pv, analysis)
-                active = true
-                setStatus("Hand tracking active. Show your hand to the front camera.")
-            } catch (e: Exception) { setStatus("Camera error: ${e.message ?: "unavailable"}") }
-        }, ContextCompat.getMainExecutor(this))
-    }
-
-    private fun onGesture(g: String) {
-        currentGesture = g
-        gestureText.text = "Detected: ${g.replace('_', ' ')}"
-        val action = prefs().getString("map_$g", defaultAction(g)) ?: return
-        perform(action, true)
-    }
-
-    private fun defaultAction(g: String): String? = when (g) {
-        "OPEN_PALM" -> "SCROLL_DOWN"
-        "FIST" -> "BACK"
-        "VICTORY" -> "HOME"
-        "POINT" -> "SCROLL_UP"
-        "THUMBS_UP" -> "VOLUME_UP"
-        "THUMBS_DOWN" -> "VOLUME_DOWN"
-        "PINCH" -> "TAP_CENTER"
-        else -> null
-    }
-
-    private fun saveCustomGesture() {
-        val samples = poseSamples.toList().takeLast(10)
-        if (samples.size < 5) { setStatus("Hold the pose steadily in front of the camera for about one second, then save it."); return }
-        val pose = FloatArray(42) { index -> samples.map { it[index] }.average().toFloat() }
-        val name = KarenGestureStore.normalizeName(customGestureName.text.toString())
-        if (name.length < 2) { setStatus("Enter a custom gesture name with at least two letters or numbers."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
-        KarenGestureStore.save(this, name, pose, action)
-        previewAnalyzer?.updateCustomTemplates(KarenGestureStore.load(this))
-        customGestureName.text.clear()
-        setStatus("Custom pose $name saved. Hold the same pose to trigger ${action.replace('_', ' ')}.")
-    }
-
-    private fun saveMapping() {
-        if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
-        prefs().edit().putString("map_$currentGesture", action).apply()
-        setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
-    }
-
-    private fun stopTracking() {
-        if (active) provider?.unbindAll()
-        provider = null
-        previewAnalyzer = null
-        poseSamples.clear()
-        active = false
-        preview.visibility = View.GONE
-        gestureText.text = "Detected gesture: none"
-        setStatus("Hand tracking preview stopped.")
-    }
-
-    private fun askWakeListening() {
-        if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set a voice passphrase first. Background wake commands stay locked until it is enrolled."); return }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
-        val requested = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (requested.isEmpty()) startWakeListening()
-        else { pending = "wake"; permissionRequest.launch(requested.toTypedArray()) }
-    }
-
-    private fun startWakeListening() {
-        if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set a voice passphrase before enabling wake listening."); return }
-        val locale = when (language.selectedItemPosition) { 0 -> "ta-LK"; 1 -> "ta-IN"; else -> "en-US" }
-        prefs().edit().putString("voice_locale", locale).apply()
-        try {
-            val intent = Intent(this, KarenWakeService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
-            setStatus("Hello Karen wake listening started. A permanent Android notification will remain visible while it listens.")
-        } catch (e: Exception) {
-            setStatus("Could not start wake listening: ${e.message ?: "Android blocked the microphone service"}")
-        }
-    }
-
-    private fun stopWakeListening() {
-        stopService(Intent(this, KarenWakeService::class.java))
-        setStatus("Wake listening stop requested.")
-    }
-
-    private fun askFullControlMode() {
-        if (KarenSecurity.getPassphrase(this).isBlank()) { setStatus("Set your voice passphrase before starting full Control Mode."); return }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available on this phone."); return }
-        val requested = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.CAMERA)
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (requested.isEmpty()) {
-            startBackgroundGestures()
-            startWakeListening()
-        } else {
-            pending = "full_mode"
-            permissionRequest.launch(requested.toTypedArray())
-        }
-    }
-
-    private fun stopAllControlMode() {
-        stopTracking()
-        stopBackgroundGestures()
-        stopWakeListening()
-        setStatus("KAREN Control Mode is OFF. Camera and microphone services stopped.")
-    }
-
-    private fun askBackgroundGestures() {
-        val requested = mutableListOf<String>()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.CAMERA)
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requested.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (requested.isEmpty()) startBackgroundGestures()
-        else { pending = "bg_gesture"; permissionRequest.launch(requested.toTypedArray()) }
-    }
-
-    private fun startBackgroundGestures() {
-        if (active) {
-            provider?.unbindAll()
-            provider = null
-            previewAnalyzer = null
-            poseSamples.clear()
-            active = false
-            preview.visibility = View.GONE
-        }
-        try {
-            val intent = Intent(this, KarenGestureService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
-            setStatus("Phone-wide gesture control starting. Android will show a persistent camera notification.")
-        } catch (e: Exception) {
-            setStatus("Could not start phone-wide gestures: ${e.message ?: "Android blocked camera access"}")
-        }
-    }
-
-    private fun stopBackgroundGestures() {
-        stopService(Intent(this, KarenGestureService::class.java))
-        setStatus("Phone-wide gesture stop requested. Camera will turn off.")
-    }
-
-    private fun askMicrophone() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { setStatus("No speech recognition service is available."); return }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
-        else { pending = "voice"; permissionRequest.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-    }
-
-    private fun listen() {
-        try {
-            recognizer?.destroy()
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
-                sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { setStatus("Listening...") }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { setStatus("Processing...") }
-                    override fun onError(error: Int) { setStatus("Didn't catch that. Tap Speak a command and try again.") }
-                    override fun onResults(results: Bundle?) {
-                        val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        if (words.isNullOrBlank()) setStatus("No speech detected.") else handleSpeech(words)
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                val locale = when (language.selectedItemPosition) { 0 -> "ta-LK"; 1 -> "ta-IN"; else -> "en-US" }
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 22.dp)) {
+                Text(page.title, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text(page.subtitle, color = Soft, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
+                when (page) {
+                    KarenPage.HOME -> HomePage(onOpen = { page = it })
+                    KarenPage.CHAT -> ChatPage()
+                    else -> FeaturePage(page)
                 }
-                sr.startListening(intent)
             }
-        } catch (e: Exception) { setStatus("Voice error: ${e.message ?: "try again"}") }
-    }
-
-    private fun handleSpeech(raw: String) {
-        val words = raw.lowercase().trim()
-        if (words.contains("hello karen") || words.contains("ஹலோ கரென்")) { setStatus("வணக்கம்! KAREN தயார்."); return }
-        if (words.contains("goodbye karen") || words.contains("குட்பை கரென்")) { stopTracking(); stopBackgroundGestures(); stopService(Intent(this, KarenWakeService::class.java)); setStatus("KAREN நிறுத்தப்பட்டது."); return }
-        val lock = KarenSecurity.getPassphrase(this)
-        if (lock.isNotBlank() && System.currentTimeMillis() > unlockedUntil) {
-            if (words == lock) { unlockedUntil = System.currentTimeMillis() + 120000; setStatus("Unlocked for two minutes."); }
-            else setStatus("முதலில் உங்கள் voice passphrase சொல்லுங்கள்.")
-            return
         }
-        val action = when {
-            listOf("scroll down", "swipe down", "keela scroll", "keela po", "கீழே போ", "கீழே scroll").any(words::contains) -> "SCROLL_DOWN"
-            listOf("scroll up", "swipe up", "mele scroll", "mele po", "மேலே போ", "மேலே scroll").any(words::contains) -> "SCROLL_UP"
-            listOf("go back", "back", "pinnadi", "திரும்பு", "பின்னால்").any(words::contains) -> "BACK"
-            listOf("go home", "home", "veetuku po", "முகப்பு", "வீட்டுக்கு போ").any(words::contains) -> "HOME"
-            listOf("volume up", "sound up", "volume kootu", "சத்தம் கூட்டு").any(words::contains) -> "VOLUME_UP"
-            listOf("volume down", "sound down", "volume kura", "சத்தம் குறை").any(words::contains) -> "VOLUME_DOWN"
-            listOf("play pause", "pause music", "play music", "பாட்டு நிறுத்து").any(words::contains) -> "MEDIA_TOGGLE"
-            listOf("brightness up", "screen brighter", "velicham kootu", "வெளிச்சம் கூட்டு").any(words::contains) -> "BRIGHTNESS_UP"
-            listOf("brightness down", "screen dim", "velicham kura", "வெளிச்சம் குறை").any(words::contains) -> "BRIGHTNESS_DOWN"
-            listOf("auto brightness", "automatic brightness", "automatic velicham", "தானியங்கி வெளிச்சம்").any(words::contains) -> "BRIGHTNESS_AUTO"
-            listOf("tap center", "click center", "nadula tap", "நடுவில் தட்டு").any(words::contains) -> "TAP_CENTER"
-            else -> null
-        }
-        if (action == null) setStatus("Command not recognized yet. Try Back, Home, Scroll, Volume, or Media.")
-        else perform(action, false)
     }
+}
 
-    private fun perform(action: String, gesture: Boolean) {
-        val service = KarenAccessibilityService.instance
-        val success = when (action) {
-            "BACK" -> service?.goBack() ?: false
-            "HOME" -> service?.goHome() ?: false
-            "SCROLL_UP" -> service?.scroll(false) ?: false
-            "SCROLL_DOWN" -> service?.scroll(true) ?: false
-            "VOLUME_UP", "VOLUME_DOWN" -> {
-                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
-                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (action == "VOLUME_UP") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-                true
+@Composable
+private fun HomePage(onOpen: (KarenPage) -> Unit) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(22.dp))
+        AvatarSurface(Modifier.fillMaxWidth().weight(1f))
+        Text("KAREN IS READY", color = Accent, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Text("Tap the avatar area to activate voice after setup", color = Soft, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(KarenPage.VOICE, KarenPage.FACE, KarenPage.HANDS).forEach {
+                FilledTonalButton(onClick = { onOpen(it) }) { Text(it.title) }
             }
-            "MEDIA_TOGGLE" -> {
-                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
-                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-                audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
-                true
+        }
+    }
+}
+
+@Composable
+private fun AvatarSurface(modifier: Modifier = Modifier) {
+    // Original KAREN GLB avatar is deliberately not substituted by a generic character.
+    // Renderer integration is isolated here; asset path: app/src/main/assets/karen_avatar.glb
+    Box(modifier.fillMaxWidth().padding(10.dp).background(Panel, RoundedCornerShape(28.dp)),
+        contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.ViewInAr, contentDescription = null, tint = Accent,
+                modifier = Modifier.size(76.dp))
+            Text("KAREN 3D AVATAR", color = Color.White, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 12.dp))
+            Text("Original model renderer slot", color = Soft, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ChatPage() {
+    var message by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(Panel, RoundedCornerShape(22.dp)).padding(16.dp)) {
+            Text("Your conversation with KAREN will appear here.", color = Soft)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = message, onValueChange = { message = it },
+                modifier = Modifier.weight(1f), placeholder = { Text("Message KAREN…") },
+                shape = RoundedCornerShape(18.dp), singleLine = true)
+            Spacer(Modifier.width(8.dp))
+            IconButton(onClick = { /* AI transport is added in the brain module */ }) {
+                Icon(Icons.Default.Send, contentDescription = "Send", tint = Accent)
             }
-            "BRIGHTNESS_UP" -> changeBrightness(true)
-            "BRIGHTNESS_DOWN" -> changeBrightness(false)
-            "BRIGHTNESS_AUTO" -> restoreAutoBrightness()
-            "TAP_CENTER" -> service?.tapCenter() ?: false
-            else -> false
         }
-        val message = when {
-            action.startsWith("VOLUME") -> if (action == "VOLUME_UP") "Volume up." else "Volume down."
-            action.startsWith("BRIGHTNESS") && !Settings.System.canWrite(this) -> "Allow Modify system settings for KAREN, then repeat the brightness command."
-            action == "BRIGHTNESS_AUTO" && success -> "Automatic brightness restored."
-            action.startsWith("BRIGHTNESS") && success -> "Screen brightness changed."
-            action == "MEDIA_TOGGLE" -> "Media command sent."
-            action == "TAP_CENTER" && success -> "Tapped the center of the screen."
-            success -> "${action.replace('_', ' ')} done."
-            else -> "Enable KAREN in Android Accessibility settings for phone-wide controls."
-        }
-        status.text = message
-        if (!gesture) speak(message)
     }
+}
 
-    private fun changeBrightness(up: Boolean): Boolean {
-        if (!Settings.System.canWrite(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
-            return false
-        }
-        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-        val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-        val next = (current + if (up) 32 else -32).coerceIn(10, 255)
-        return Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
+@Composable
+private fun FeaturePage(page: KarenPage) {
+    val details = when (page) {
+        KarenPage.VOICE -> listOf("Wake word: KAREN", "Speech recognition", "Spoken responses", "Background listening controls")
+        KarenPage.MEMORY -> listOf("Conversation history", "Saved memories", "Review and edit memory", "Clear individual conversation data")
+        KarenPage.FACE -> listOf("Camera permission required", "Face presence and landmarks", "Expression estimation", "Camera indicator and pause control")
+        KarenPage.HANDS -> listOf("Hand landmark tracking", "Finger pose recognition", "Gesture-to-command mapping", "Avatar gaze and hand coordination")
+        KarenPage.APPS -> listOf("Permission-gated phone actions", "Open installed apps", "System intents and confirmations", "Action history")
+        KarenPage.SETTINGS -> listOf("Voice and wake-word settings", "Camera and tracking settings", "Avatar and theme settings", "Privacy and permissions")
+        KarenPage.OFFLINE -> listOf("Offline command catalogue", "On-device speech options", "Local memory availability", "Network status")
+        KarenPage.AVATAR -> listOf("Original GLB model integration", "Face and eye tracking", "Hand and finger tracking", "Model-matched colour tokens")
+        else -> emptyList()
     }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text("MODULE", color = Accent, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("Each KAREN capability lives on its own screen. Sensitive features stay disabled until permission is granted.",
+                color = Soft, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+        }
+        items(details.size) { index ->
+            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CheckCircleOutline, contentDescription = null, tint = Accent)
+                Text(details[index], color = Color.White, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+}
 
-    private fun restoreAutoBrightness(): Boolean {
-        if (!Settings.System.canWrite(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
-            return false
-        }
-        return Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
-    }
-
-    private fun prefs() = getSharedPreferences("karen_settings", MODE_PRIVATE)
-    private fun setStatus(s: String) { status.text = s; speak(s) }
-    private fun speak(s: String) { tts?.speak(s, TextToSpeech.QUEUE_FLUSH, null, "karen_voice") }
-    override fun onInit(result: Int) {
-        if (result == TextToSpeech.SUCCESS) {
-            val r = tts?.setLanguage(Locale("ta", "LK"))
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("ta", "IN"))
-        }
-    }
-    private fun directBuffer(bytes: ByteArray): ByteBuffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    override fun onPause() { super.onPause(); if (active) stopTracking() }
-    override fun onDestroy() {
-        unregisterReceiver(goodbyeReceiver)
-        provider?.unbindAll(); tracker?.close(); recognizer?.destroy(); tts?.shutdown(); cameraExecutor.shutdown()
-        super.onDestroy()
-    }
+private fun pageIcon(page: KarenPage) = when (page) {
+    KarenPage.HOME -> Icons.Default.Home
+    KarenPage.CHAT -> Icons.Default.Chat
+    KarenPage.VOICE -> Icons.Default.Mic
+    KarenPage.MEMORY -> Icons.Default.Memory
+    KarenPage.FACE -> Icons.Default.Face
+    KarenPage.HANDS -> Icons.Default.BackHand
+    KarenPage.APPS -> Icons.Default.PhoneAndroid
+    KarenPage.SETTINGS -> Icons.Default.Settings
+    KarenPage.OFFLINE -> Icons.Default.CloudOff
+    KarenPage.AVATAR -> Icons.Default.ViewInAr
 }

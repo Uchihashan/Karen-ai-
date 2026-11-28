@@ -1,4 +1,0 @@
-<resources>
-    <string name="app_name">KAREN AI</string>
-    <string name="accessibility_description">KAREN uses Accessibility only for actions you request, such as Back, Home, scrolling, and touch gestures. Enable this service only if you want phone-wide controls. KAREN does not collect screen content for advertising.</string>
-</resources>
