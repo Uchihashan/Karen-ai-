@@ -2,7 +2,7 @@ import express from "express";
 
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "6mb" }));
 
 const PORT = Number(process.env.PORT || 10000);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
@@ -102,6 +102,59 @@ async function askOpenAI(messages) {
   return answer;
 }
 
+
+async function askGeminiScreen(imageBase64, prompt) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: "user", parts: [
+          { text: prompt },
+          { inline_data: { mime_type: "image/jpeg", data: imageBase64 } },
+        ] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1200 },
+      }),
+      signal: AbortSignal.timeout(30000),
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
+  const answer = data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+  if (!answer) throw new Error("Gemini returned an empty screen analysis");
+  return answer;
+}
+
+async function askOpenAIScreen(imageBase64, prompt) {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: OPENAI_MODEL,
+      messages: [{ role: "system", content: SYSTEM_PROMPT }, {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${imageBase64}`, detail: "high" } },
+        ],
+      }],
+      temperature: 0.4,
+      max_tokens: 1200,
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error?.message || `OpenAI returned HTTP ${response.status}`);
+  const answer = data.choices?.[0]?.message?.content?.trim();
+  if (!answer) throw new Error("OpenAI returned an empty screen analysis");
+  return answer;
+}
+
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
@@ -141,6 +194,38 @@ app.post("/v1/chat", requireAppToken, rateLimit, async (req, res) => {
   }
   console.error("All AI providers failed:", failures.join(" | "));
   return res.status(502).json({ error: "KAREN could not reach an AI provider. Please try again shortly." });
+});
+
+
+app.post("/v1/screen/analyze", requireAppToken, rateLimit, async (req, res) => {
+  const imageBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64 : "";
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim().slice(0, 1000) : "";
+  if (imageBase64.length < 100 || imageBase64.length > 5_500_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
+    return res.status(400).json({ error: "A valid JPEG image is required (maximum 4 MB encoded)." });
+  }
+  const instruction = prompt || "Describe the visible screen and help the user understand it. Do not claim to take actions.";
+  const failures = [];
+  if (GEMINI_API_KEY) {
+    try {
+      const reply = await askGeminiScreen(imageBase64, instruction);
+      return res.json({ reply, provider: "gemini" });
+    } catch (error) {
+      failures.push(`Gemini: ${error.message}`);
+    }
+  }
+  if (OPENAI_API_KEY) {
+    try {
+      const reply = await askOpenAIScreen(imageBase64, instruction);
+      return res.json({ reply, provider: "openai" });
+    } catch (error) {
+      failures.push(`OpenAI: ${error.message}`);
+    }
+  }
+  if (!GEMINI_API_KEY && !OPENAI_API_KEY) {
+    return res.status(503).json({ error: "AI providers are not configured on the KAREN server." });
+  }
+  console.error("All screen-analysis providers failed:", failures.join(" | "));
+  return res.status(502).json({ error: "KAREN could not analyze the screen right now. Please try again shortly." });
 });
 
 app.listen(PORT, "0.0.0.0", () => {
