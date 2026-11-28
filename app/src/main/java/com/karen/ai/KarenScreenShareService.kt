@@ -129,7 +129,7 @@ class KarenScreenShareService : Service() {
             )
             broadcastStatus("Screen Share is active. Tap Analyze current screen when you want KAREN to inspect it.")
         } catch (error: Exception) {
-            broadcastStatus("Could not start Screen Share: \${error.message ?: "Android blocked screen capture"}")
+            broadcastStatus("Could not start Screen Share: ${error.message ?: "Android blocked screen capture"}")
             stopCapture()
         }
     }
@@ -147,7 +147,7 @@ class KarenScreenShareService : Service() {
             bitmap.copyPixelsFromBuffer(buffer)
             cropped = Bitmap.createBitmap(bitmap, 0, 0, screenWidth, screenHeight)
         } catch (error: Exception) {
-            broadcastStatus("Could not capture the screen: \${error.message ?: "image error"}")
+            broadcastStatus("Could not capture the screen: ${error.message ?: "image error"}")
         } finally {
             image.close()
             bitmap?.recycle()
@@ -191,7 +191,7 @@ class KarenScreenShareService : Service() {
                     connection.disconnect()
                 }
             } catch (error: Exception) {
-                broadcastStatus("Screen analysis failed: \${error.message ?: "check connection"}")
+                broadcastStatus("Screen analysis failed: ${error.message ?: "check connection"}")
             } finally {
                 captured.recycle()
             }
