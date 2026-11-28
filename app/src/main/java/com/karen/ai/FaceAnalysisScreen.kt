@@ -30,6 +30,8 @@ fun FaceAnalysisScreen() {
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var faces by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf("Camera paused") }
+    var expression by remember { mutableStateOf("Expression: waiting for face") }
+    var eyes by remember { mutableStateOf("Eye state: waiting for face") }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -63,6 +65,12 @@ fun FaceAnalysisScreen() {
                                     .addOnSuccessListener { result ->
                                         faces = result.size
                                         state = if (result.isEmpty()) "No face detected" else "Face landmarks detected"
+                                        val face = result.firstOrNull()
+                                        val smile = face?.smilingProbability
+                                        val left = face?.leftEyeOpenProbability
+                                        val right = face?.rightEyeOpenProbability
+                                        expression = smile?.let { "Smile estimate: ${(it * 100).toInt()}%" } ?: "Smile estimate unavailable"
+                                        eyes = if (left != null && right != null) "Eye openness — L: ${(left * 100).toInt()}%, R: ${(right * 100).toInt()}%" else "Eye state unavailable"
                                     }
                                     .addOnFailureListener { state = "Face analysis error" }
                                     .addOnCompleteListener { proxy.close() }
@@ -78,6 +86,8 @@ fun FaceAnalysisScreen() {
             )
             Text("Faces detected: $faces", color = MaterialTheme.colorScheme.primary)
             Text(state, color = MaterialTheme.colorScheme.onSurface)
+            Text(expression, color = MaterialTheme.colorScheme.onSurface)
+            Text(eyes, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
