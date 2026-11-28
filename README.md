@@ -24,6 +24,8 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 - The app access token is encrypted with Android Keystore. Provider API keys remain on the backend.
 - Camera frames are processed in memory and are not saved by this app.
 
+- Hand tracking uses a shared model downloader for preview and phone-wide gesture control. It tries the official MediaPipe host and two mirrors, never resumes with HTTP Range, and verifies the exact 7,819,105-byte model with SHA-256 before loading it.
+
 ## Important platform and security limits
 
 - The in-app camera preview runs only while KAREN is open. For phone-wide gestures, the user can explicitly start the separate camera foreground service while KAREN is visible; it keeps the front camera active across other apps and displays a persistent notification with a Stop action. Android 14+ requires the camera permission and foreground-service eligibility; force-stop, battery policies, device restrictions, or another app using the camera can interrupt it. Pinch triggers a center-screen tap by default. Custom pose training averages a short burst of frames; matching can still be sensitive to hand orientation, camera angle, and individual hand movement, so test and retrain on-device if needed.

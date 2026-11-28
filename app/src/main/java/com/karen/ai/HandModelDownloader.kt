@@ -1,140 +1,182 @@
 package com.karen.ai
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /**
- * Downloads the MediaPipe hand-landmarker task file with bounded retries
- * and HTTP Range resume support. A completed file is validated before use.
+ * Downloads the official MediaPipe hand-landmarker task file.
+ *
+ * Uses clean full GET requests (never HTTP Range resume), falls back across
+ * independent mirrors, and validates the exact model bytes before use.
  */
 object HandModelDownloader {
-    private const val MIN_MODEL_BYTES = 1_000_000L
-    private const val MAX_ATTEMPTS = 4
+    private const val EXPECTED_MODEL_BYTES = 7_819_105L
+    private const val EXPECTED_SHA256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
+    private const val MAX_ATTEMPTS_PER_SOURCE = 2
     private const val CONNECT_TIMEOUT_MS = 20_000
-    private const val READ_TIMEOUT_MS = 30_000
-    private const val BUFFER_SIZE = 64 * 1024
+    private const val READ_TIMEOUT_MS = 90_000
+    private const val BUFFER_SIZE = 32 * 1024
+
+    private val mirrorUrls = listOf(
+        "https://github.com/sanderdesnaijer/mediapipe-model-mirrors/releases/download/v1/hand_landmarker.task",
+        "https://huggingface.co/ipsilondev/mediapipe-hand-landmarker/resolve/main/hand_landmarker.task?download=true"
+    )
 
     @Throws(IOException::class, InterruptedException::class)
     fun ensureDownloaded(url: String, destination: File, onProgress: (String) -> Unit = {}) {
         if (isValidModel(destination)) {
-            onProgress("Hand-tracking model ready.")
+            onProgress("Hand-tracking model ready and verified.")
             return
         }
 
-        destination.parentFile?.mkdirs()
+        destination.parentFile?.let { parent ->
+            if (!parent.exists() && !parent.mkdirs()) {
+                throw IOException("Could not create the model storage directory.")
+            }
+        }
         val partial = File(destination.parentFile, destination.name + ".part")
-        if (destination.exists()) destination.delete()
+        destination.delete()
+        partial.delete()
 
-        var lastError: Exception? = null
-        for (attempt in 1..MAX_ATTEMPTS) {
-            try {
-                val existingBytes = if (partial.exists()) partial.length() else 0L
-                onProgress(
-                    if (existingBytes > 0L) {
-                        "Resuming hand model download (attempt $attempt/$MAX_ATTEMPTS)..."
-                    } else {
-                        "Downloading hand model (attempt $attempt/$MAX_ATTEMPTS)..."
-                    }
-                )
+        val sources = (listOf(url) + mirrorUrls).distinct()
+        val failures = mutableListOf<String>()
 
-                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "KAREN-AI-Android")
-                    setRequestProperty("Accept-Encoding", "identity")
-                    if (existingBytes > 0L) setRequestProperty("Range", "bytes=$existingBytes-")
-                }
+        sources.forEachIndexed { sourceIndex, source ->
+            for (attempt in 1..MAX_ATTEMPTS_PER_SOURCE) {
+                partial.delete()
+                val host = runCatching { URL(source).host }.getOrDefault("model server")
+                onProgress("Trying hand model source ${sourceIndex + 1}/${sources.size} ($host)...")
 
                 try {
-                    val response = connection.responseCode
-                    if (response == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L) {
-                        // Append only when the server confirms the requested byte range.
-                    } else if (response == HttpURLConnection.HTTP_OK) {
-                        // Server ignored Range: restart cleanly instead of corrupting the file.
-                        if (existingBytes > 0L) partial.delete()
-                    } else {
-                        throw IOException("Model server returned HTTP $response")
+                    downloadFullFile(source, partial, onProgress)
+                    if (!isValidModel(partial)) {
+                        throw IOException("Downloaded file failed exact size, SHA-256, or model archive validation.")
                     }
 
-                    val append = response == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
-                    val expectedTotal = if (response == HttpURLConnection.HTTP_PARTIAL) {
-                        connection.getHeaderField("Content-Range")
-                            ?.substringAfterLast("/")
-                            ?.toLongOrNull()
-                    } else {
-                        connection.getHeaderFieldLong("Content-Length", -1L).takeIf { it >= 0L }
+                    if (destination.exists() && !destination.delete()) {
+                        throw IOException("Could not replace the previous hand model.")
+                    }
+                    if (!partial.renameTo(destination)) {
+                        partial.copyTo(destination, overwrite = true)
+                        partial.delete()
+                    }
+                    if (!isValidModel(destination)) {
+                        destination.delete()
+                        throw IOException("Saved hand model failed integrity validation.")
                     }
 
-                    connection.inputStream.use { input ->
-                        RandomAccessFile(partial, "rw").use { output ->
-                            if (!append) output.setLength(0L)
-                            else output.seek(output.length())
-                            val buffer = ByteArray(BUFFER_SIZE)
-                            var lastReported = -1L
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                output.write(buffer, 0, count)
-                                val current = output.length()
-                                if (current / (512 * 1024) != lastReported / (512 * 1024)) {
-                                    lastReported = current
-                                    val total = expectedTotal?.let { " / $it bytes" } ?: " bytes"
-                                    onProgress("Downloading hand model: $current$total")
-                                }
-                            }
-                            output.fd.sync()
-                        }
-                    }
-                } finally {
-                    connection.disconnect()
-                }
-
-                if (!isValidModel(partial)) {
-                    throw IOException("Downloaded hand model is incomplete or invalid.")
-                }
-                if (destination.exists() && !destination.delete()) {
-                    throw IOException("Could not replace the old hand model file.")
-                }
-                if (!partial.renameTo(destination)) {
-                    partial.copyTo(destination, overwrite = true)
+                    onProgress("Hand-tracking model downloaded and verified.")
+                    return
+                } catch (error: InterruptedException) {
                     partial.delete()
-                }
-                if (!isValidModel(destination)) {
-                    destination.delete()
-                    throw IOException("Hand model validation failed after saving.")
-                }
-                onProgress("Hand-tracking model downloaded and verified.")
-                return
-            } catch (e: InterruptedException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                onProgress("Hand model download interrupted (attempt $attempt/$MAX_ATTEMPTS).")
-                if (attempt < MAX_ATTEMPTS) {
-                    Thread.sleep(800L * attempt)
+                    Thread.currentThread().interrupt()
+                    throw error
+                } catch (error: Exception) {
+                    partial.delete()
+                    val detail = error.message ?: error.javaClass.simpleName
+                    failures += "$host attempt $attempt: $detail"
+                    onProgress("Hand model source failed ($host): $detail")
+
+                    // A 416 response is a server/range rejection. Never retry that
+                    // endpoint with the same request; immediately try another mirror.
+                    if (detail.contains("HTTP 416")) break
+                    if (attempt < MAX_ATTEMPTS_PER_SOURCE) Thread.sleep(500L * attempt)
                 }
             }
         }
 
         throw IOException(
-            "Could not download the hand-tracking model after $MAX_ATTEMPTS attempts. Check internet and try again. " +
-                (lastError?.message ?: ""),
-            lastError
+            "Could not download a valid hand-tracking model from any source. " +
+                failures.joinToString(" | ").take(900)
         )
     }
 
+    private fun downloadFullFile(source: String, target: File, onProgress: (String) -> Unit) {
+        val connection = (URL(source).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            useCaches = false
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", "KAREN-AI-Android")
+            setRequestProperty("Accept", "application/octet-stream")
+            setRequestProperty("Accept-Encoding", "identity")
+            // Intentionally no Range header. Every attempt starts from byte zero.
+        }
+
+        try {
+            val response = connection.responseCode
+            if (response != HttpURLConnection.HTTP_OK) {
+                val body = runCatching {
+                    (connection.errorStream ?: connection.inputStream)
+                        .bufferedReader()
+                        .use { it.readText().take(180) }
+                }.getOrNull().orEmpty()
+                throw IOException("HTTP $response${if (body.isBlank()) "" else ": $body"}")
+            }
+
+            val contentLength = connection.contentLengthLong
+            if (contentLength > 0L && contentLength != EXPECTED_MODEL_BYTES) {
+                throw IOException("Unexpected Content-Length $contentLength (expected $EXPECTED_MODEL_BYTES).")
+            }
+
+            var totalBytes = 0L
+            connection.inputStream.buffered().use { input ->
+                FileOutputStream(target).use { rawOutput ->
+                    val output = rawOutput.buffered()
+                    val buffer = ByteArray(BUFFER_SIZE)
+                    var lastProgressBucket = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        totalBytes += count
+                        if (totalBytes > EXPECTED_MODEL_BYTES) {
+                            throw IOException("Server returned more data than the expected model size.")
+                        }
+                        output.write(buffer, 0, count)
+                        val progressBucket = totalBytes / (512 * 1024)
+                        if (progressBucket > lastProgressBucket) {
+                            lastProgressBucket = progressBucket
+                            onProgress("Downloading hand model: $totalBytes / $EXPECTED_MODEL_BYTES bytes")
+                        }
+                    }
+                    output.flush()
+                    rawOutput.fd.sync()
+                }
+            }
+
+            if (totalBytes != EXPECTED_MODEL_BYTES) {
+                throw IOException("Incomplete model: received $totalBytes of $EXPECTED_MODEL_BYTES bytes.")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun isValidModel(file: File): Boolean {
-        if (!file.isFile || file.length() < MIN_MODEL_BYTES) return false
+        if (!file.isFile || file.length() != EXPECTED_MODEL_BYTES) return false
         return try {
-            // MediaPipe .task assets are ZIP containers. Opening the archive catches
-            // truncated downloads and HTML error pages masquerading as model files.
-            ZipFile(file).use { zip -> zip.entries().hasMoreElements() }
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actualHash = digest.digest().joinToString("") {
+                "%02x".format(it.toInt() and 0xff)
+            }
+            if (!actualHash.equals(EXPECTED_SHA256, ignoreCase = true)) return false
+
+            // The MediaPipe .task asset is a ZIP container; verify it opens too.
+            ZipFile(file).use { archive -> archive.entries().hasMoreElements() }
         } catch (_: Exception) {
             false
         }
