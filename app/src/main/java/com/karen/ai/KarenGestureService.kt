@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.widget.Toast
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -21,8 +22,6 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -79,25 +78,7 @@ class KarenGestureService : LifecycleService() {
         cameraExecutor.execute {
             try {
                 val file = File(filesDir, "hand_landmarker.task")
-                if (!file.exists() || file.length() < 1_000_000L) {
-                    val temporary = File(filesDir, "hand_landmarker.task.download")
-                    temporary.delete()
-                    val connection = URL(HandGestureAnalyzer.MODEL_URL).openConnection() as HttpURLConnection
-                    try {
-                        connection.connectTimeout = 15000
-                        connection.readTimeout = 45000
-                        if (connection.responseCode !in 200..299) throw java.io.IOException("Model download failed")
-                        connection.inputStream.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-                    } finally {
-                        connection.disconnect()
-                    }
-                    if (temporary.length() < 1_000_000L) {
-                        temporary.delete()
-                        throw java.io.IOException("Downloaded model is incomplete")
-                    }
-                    file.delete()
-                    if (!temporary.renameTo(file)) throw java.io.IOException("Could not save hand model")
-                }
+                HandModelDownloader.ensureDownloaded(HandGestureAnalyzer.MODEL_URL, file)
                 val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
                 val options = HandLandmarker.HandLandmarkerOptions.builder()
                     .setBaseOptions(base)
@@ -113,8 +94,15 @@ class KarenGestureService : LifecycleService() {
                     landmarker = model
                     bindCamera(model)
                 }
-            } catch (_: Exception) {
-                mainHandler.post { stopControl() }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    Toast.makeText(
+                        this,
+                        "KAREN gesture setup failed: ${error.message ?: "Please try again."}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    stopControl()
+                }
             }
         }
     }
