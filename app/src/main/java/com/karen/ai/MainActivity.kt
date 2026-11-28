@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Build
 import android.net.Uri
@@ -53,6 +54,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var aiTokenInput: EditText
     private lateinit var aiMessageInput: EditText
     private lateinit var aiConversation: TextView
+    private lateinit var providerStatus: TextView
+    private var pendingWhatsAppMessage = ""
     private val aiApiBaseUrl = "https://karen-ai-brain.onrender.com"
     private var provider: ProcessCameraProvider? = null
     private var tracker: HandLandmarker? = null
@@ -64,12 +67,49 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var previewAnalyzer: HandGestureAnalyzer? = null
     private var unlockedUntil = 0L
     private var pending = ""
+    private val screenShareLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            val shareIntent = Intent(this, KarenScreenShareService::class.java).apply {
+                action = KarenScreenShareService.ACTION_START
+                putExtra(KarenScreenShareService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(KarenScreenShareService.EXTRA_RESULT_DATA, data)
+            }
+            try {
+                ContextCompat.startForegroundService(this, shareIntent)
+                setStatus("Screen Share started. Tap Analyze current screen when you want KAREN to inspect it.")
+            } catch (error: Exception) {
+                setStatus("Could not start Screen Share: ${error.message ?: "Android blocked it"}")
+            }
+        } else setStatus("Screen Share permission was cancelled.")
+    }
+
+    private val screenShareReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                KarenScreenShareService.ACTION_STATUS -> setStatus(intent.getStringExtra(KarenScreenShareService.EXTRA_STATUS) ?: "Screen Share status updated.")
+                KarenScreenShareService.ACTION_RESULT -> {
+                    val answer = intent.getStringExtra(KarenScreenShareService.EXTRA_REPLY).orEmpty()
+                    if (answer.isNotBlank()) {
+                        aiHistory.add(JSONObject().put("role", "assistant").put("content", answer))
+                        while (aiHistory.size > 12) aiHistory.removeAt(0)
+                        saveAiHistory()
+                        renderAiHistory()
+                        status.text = "KAREN analyzed your screen."
+                        speak(answer)
+                    }
+                }
+            }
+        }
+    }
+
     private val goodbyeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             stopTracking()
             stopBackgroundGestures()
             stopWakeListening()
-            setStatus("KAREN is off. Camera and wake listening stopped.")
+            stopService(Intent(this@MainActivity, KarenScreenShareService::class.java).setAction(KarenScreenShareService.ACTION_STOP))
+            setStatus("KAREN is off. Camera, screen share, and wake listening stopped.")
         }
     }
 
@@ -77,6 +117,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when (pending) {
             "camera" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startTracking() else setStatus("Camera permission denied.")
             "voice" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen() else setStatus("Microphone permission denied.")
+            "call_permission" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) setStatus("Phone call controls enabled.") else setStatus("Phone call permission denied.")
             "wake" -> if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 startWakeListening()
                 if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) setStatus("Wake listening started, but notification permission is off. Android may hide its notification from the notification shade.")
@@ -103,6 +144,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         loadAiHistory()
         buildUi()
         ContextCompat.registerReceiver(this, goodbyeReceiver, IntentFilter(KarenWakeService.ACTION_GOODBYE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val screenFilter = IntentFilter().apply { addAction(KarenScreenShareService.ACTION_STATUS); addAction(KarenScreenShareService.ACTION_RESULT) }
+        ContextCompat.registerReceiver(this, screenShareReceiver, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        refreshProviderStatus()
     }
 
     private fun buildUi() {
@@ -140,7 +184,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(button("Stop phone-wide gestures") { stopBackgroundGestures() })
         panel.addView(label("Teach / change gesture action", 20f))
         mapping = Spinner(this)
-        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
+        mapping.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Scroll Down", "Scroll Up", "Back", "Home", "Recent Apps", "Volume Up", "Volume Down", "Media Play/Pause", "Brightness Up", "Brightness Down", "Tap Center", "Auto Brightness"))
         panel.addView(mapping)
         panel.addView(button("Save action for current gesture") { saveMapping() })
         customGestureName = EditText(this).apply { hint = "Name your custom hand pose"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
@@ -154,6 +198,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
         panel.addView(label("Current device commands use local phrase matching with Android speech recognition.", 12f))
+        panel.addView(button("Enable phone call controls (answer / end call)") { askCallPermission() })
+        panel.addView(label("Voice examples: answer call • end call • open YouTube • WhatsApp message [text]. WhatsApp drafts require a separate confirm-send command.", 12f))
         panel.addView(label("KAREN AI BRAIN CHAT", 20f))
         panel.addView(label("Gemini first, OpenAI fallback. Recent chat history stays on this phone. Add the private access token supplied by the app owner.", 12f))
         aiTokenInput = EditText(this).apply {
@@ -179,6 +225,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
         panel.addView(aiMessageInput)
         panel.addView(button("Send to KAREN AI") { sendAiMessage() })
+        panel.addView(label("AI PROVIDER & KEY STATUS", 20f))
+        providerStatus = label("Checking Gemini and OpenAI connection...")
+        panel.addView(providerStatus)
+        panel.addView(button("Refresh AI connection status") { refreshProviderStatus() })
+        panel.addView(label("Security: Gemini/OpenAI provider API keys stay on the KAREN server. Only the private app access token is stored encrypted on this phone; never paste provider keys into the APK.", 12f))
+        panel.addView(label("SCREEN SHARE", 20f))
+        panel.addView(label("Share your screen with KAREN. Screen frames are sent for AI analysis only when you tap Analyze; Android shows a persistent notification while sharing.", 12f))
+        panel.addView(button("Start Screen Share") { startScreenShare() })
+        panel.addView(button("Analyze current screen with KAREN") { analyzeCurrentScreen() })
+        panel.addView(button("Stop Screen Share") { stopScreenShare() })
         panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
@@ -205,6 +261,51 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(label("Security: encrypted at rest with Android Keystore. This is still a spoken passphrase, not biometric voice identification; a recording or cloned voice may imitate it.", 12f))
         panel.addView(label("Privacy: camera runs only after you start preview or phone-wide gesture mode. No video is saved or uploaded by KAREN.", 12f))
         setContentView(ScrollView(this).apply { addView(panel); setFillViewport(true); setBackgroundColor(Color.rgb(8, 13, 28)) })
+    }
+
+    private fun refreshProviderStatus() {
+        if (!::providerStatus.isInitialized) return
+        providerStatus.text = "Checking AI provider status..."
+        aiExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$aiApiBaseUrl/health").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream).bufferedReader().use { it.readText() }
+                val data = JSONObject(body)
+                val providers = data.optJSONObject("providers") ?: JSONObject()
+                val gemini = if (providers.optBoolean("geminiConfigured")) "Configured" else "Missing key"
+                val openai = if (providers.optBoolean("openaiConfigured")) "Configured" else "Missing key"
+                runOnUiThread { providerStatus.text = "Gemini: $gemini  •  OpenAI: $openai  •  Server: " + if (data.optBoolean("ok")) "Online" else "Unavailable" }
+            } catch (error: Exception) {
+                runOnUiThread { providerStatus.text = "AI server unavailable: ${error.message ?: "check internet"}" }
+            } finally { connection?.disconnect() }
+        }
+    }
+
+    private fun startScreenShare() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        screenShareLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    private fun analyzeCurrentScreen() {
+        startService(Intent(this, KarenScreenShareService::class.java).setAction(KarenScreenShareService.ACTION_ANALYZE))
+    }
+
+    private fun stopScreenShare() {
+        startService(Intent(this, KarenScreenShareService::class.java).setAction(KarenScreenShareService.ACTION_STOP))
+    }
+
+    private fun askCallPermission() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+            setStatus("Phone call controls are already enabled.")
+        } else {
+            pending = "call_permission"
+            permissionRequest.launch(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS))
+        }
     }
 
     private fun askCamera() {
@@ -301,7 +402,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val pose = FloatArray(42) { index -> samples.map { it[index] }.average().toFloat() }
         val name = KarenGestureStore.normalizeName(customGestureName.text.toString())
         if (name.length < 2) { setStatus("Enter a custom gesture name with at least two letters or numbers."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "RECENTS", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
         KarenGestureStore.save(this, name, pose, action)
         previewAnalyzer?.updateCustomTemplates(KarenGestureStore.load(this))
         customGestureName.text.clear()
@@ -310,7 +411,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun saveMapping() {
         if (currentGesture.isBlank()) { setStatus("Show a gesture to the camera first."); return }
-        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
+        val action = listOf("SCROLL_DOWN", "SCROLL_UP", "BACK", "HOME", "RECENTS", "VOLUME_UP", "VOLUME_DOWN", "MEDIA_TOGGLE", "BRIGHTNESS_UP", "BRIGHTNESS_DOWN", "TAP_CENTER", "BRIGHTNESS_AUTO")[mapping.selectedItemPosition]
         prefs().edit().putString("map_$currentGesture", action).apply()
         setStatus("${currentGesture.replace('_', ' ')} saved as ${action.replace('_', ' ')}.")
     }
@@ -455,7 +556,47 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             else setStatus("முதலில் உங்கள் voice passphrase சொல்லுங்கள்.")
             return
         }
+        if (listOf("answer call", "pick up call", "accept call", "கால் எடு", "அழைப்பை எடு").any(words::contains)) {
+            setStatus(KarenPhoneActions.answerCall(this))
+            return
+        }
+        if (listOf("end call", "hang up", "disconnect call", "கால் கட்", "அழைப்பை துண்டி").any(words::contains)) {
+            setStatus(KarenPhoneActions.endCall(this))
+            return
+        }
+        if (listOf("confirm send", "send it", "ஆம் அனுப்பு", "அனுப்பு").any(words::contains)) {
+            if (pendingWhatsAppMessage.isBlank()) setStatus("No WhatsApp message is waiting to be sent.")
+            else if (KarenAccessibilityService.instance?.sendWhatsAppDraft() == true) {
+                pendingWhatsAppMessage = ""
+                setStatus("WhatsApp message sent.")
+            } else setStatus("Could not send. Keep the intended WhatsApp chat open.")
+            return
+        }
+        if (listOf("cancel message", "cancel send", "வேண்டாம் அனுப்பாதே").any(words::contains)) {
+            KarenAccessibilityService.instance?.clearWhatsAppDraft()
+            pendingWhatsAppMessage = ""
+            setStatus("WhatsApp message cancelled.")
+            return
+        }
+        val marker = listOf("send whatsapp message", "whatsapp message", "whatsapp la message").firstOrNull { words.contains(it) }
+        if (marker != null) {
+            val start = raw.lowercase().indexOf(marker) + marker.length
+            val message = raw.substring(start).trim().replace(Regex("\\s+(send|அனுப்பு)$", RegexOption.IGNORE_CASE), "").trim()
+            if (message.isBlank()) setStatus("Say the message after WhatsApp message.")
+            else if (KarenAccessibilityService.instance?.typeWhatsAppDraft(message) == true) {
+                pendingWhatsAppMessage = message
+                setStatus("Message drafted in the current WhatsApp chat. Say confirm send to send it.")
+            } else setStatus("Open the recipient WhatsApp chat and enable KAREN Accessibility first.")
+            return
+        }
+        val appMatch = Regex("^(?:please\\s+)?(?:open|launch|start)\\s+(.+)$", RegexOption.IGNORE_CASE).find(raw.trim())
+        if (appMatch != null && !words.contains("whatsapp message")) {
+            val appName = appMatch.groupValues[1].removeSuffix(" app").trim()
+            val reply = KarenPhoneActions.openApp(this, appName)
+            if (reply != null) { setStatus(reply); return }
+        }
         val action = when {
+            listOf("recent apps", "open recent", "show recent", "சமீபத்திய செயலிகள்").any(words::contains) -> "RECENTS"
             listOf("scroll down", "swipe down", "keela scroll", "keela po", "கீழே போ", "கீழே scroll").any(words::contains) -> "SCROLL_DOWN"
             listOf("scroll up", "swipe up", "mele scroll", "mele po", "மேலே போ", "மேலே scroll").any(words::contains) -> "SCROLL_UP"
             listOf("go back", "back", "pinnadi", "திரும்பு", "பின்னால்").any(words::contains) -> "BACK"
@@ -562,6 +703,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val success = when (action) {
             "BACK" -> service?.goBack() ?: false
             "HOME" -> service?.goHome() ?: false
+            "RECENTS" -> service?.showRecentApps() ?: false
             "SCROLL_UP" -> service?.scroll(false) ?: false
             "SCROLL_DOWN" -> service?.scroll(true) ?: false
             "VOLUME_UP", "VOLUME_DOWN" -> {
@@ -628,6 +770,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onPause() { super.onPause(); if (active) stopTracking() }
     override fun onDestroy() {
         unregisterReceiver(goodbyeReceiver)
+        unregisterReceiver(screenShareReceiver)
         provider?.unbindAll(); tracker?.close(); recognizer?.destroy(); tts?.shutdown(); cameraExecutor.shutdown(); aiExecutor.shutdownNow()
         super.onDestroy()
     }
