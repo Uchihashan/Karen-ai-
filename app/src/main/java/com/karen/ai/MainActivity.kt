@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
         panel.addView(label("KAREN AI", 32f).apply { setTextColor(Color.rgb(0, 215, 255)) })
         panel.addView(label("Tamil • Tanglish • English assistant"))
+        panel.addView(label("KAREN 3D AVATAR", 20f))
+        panel.addView(KarenAvatarView(this))
         status = label("Control Mode OFF. Camera and microphone are inactive.").apply { setTextColor(Color.rgb(0, 215, 255)) }
         panel.addView(status)
         panel.addView(label("HAND GESTURE CONTROL", 20f))
