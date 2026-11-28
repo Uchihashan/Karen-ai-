@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private val screenHandler = Handler(Looper.getMainLooper())
     private val screenCaptureExecutor = Executors.newSingleThreadExecutor()
     private val screenCaptureBusy = AtomicBoolean(false)
+    private var lastScreenFrameAt = 0L
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) beginScreenCapture(result.resultCode, result.data!!)
         else setStatus("Screen sharing permission was not granted.")
@@ -186,6 +187,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(providerStatus)
         panel.addView(label("API keys stay securely in the KAREN AI Brain server's Render Environment. They are never stored in this Android app.", 12f))
         panel.addView(button("Refresh AI connection status") { checkProviderStatus() })
+        panel.addView(button("Manage Gemini / OpenAI API keys on Render") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.render.com/web/srv-dc560rui0phs73chmicg")))
+        })
         panel.addView(label("SCREEN SHARE", 20f))
         panel.addView(label("Share your screen only after Android permission. Stop sharing at any time. KAREN can analyze the latest captured screen when you ask.", 12f))
         screenPreview = ImageView(this).apply {
@@ -670,6 +674,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     screenImageReader = reader
                     reader.setOnImageAvailableListener({ source ->
                         val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastScreenFrameAt < 1200L) { image.close(); return@setOnImageAvailableListener }
+                        lastScreenFrameAt = now
                         if (!screenCaptureBusy.compareAndSet(false, true)) {
                             image.close()
                             return@setOnImageAvailableListener
