@@ -239,17 +239,27 @@ private fun AppControlPage() {
 
 @Composable
 private fun SettingsPage() {
-    var voice by remember { mutableStateOf(true) }
-    var camera by remember { mutableStateOf(false) }
-    var offline by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("karen_settings_v2", android.content.Context.MODE_PRIVATE) }
+    var voice by remember { mutableStateOf(prefs.getBoolean("voice_responses", true)) }
+    var camera by remember { mutableStateOf(prefs.getBoolean("camera_analysis", false)) }
+    var offline by remember { mutableStateOf(prefs.getBoolean("offline_commands", true)) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingToggle("Voice responses", voice) { voice = it }
-        SettingToggle("Camera analysis (off until explicitly enabled)", camera) { camera = it }
-        SettingToggle("Offline command mode", offline) { offline = it }
-        Text("These are local UI preferences. Camera permission is requested only when camera features are opened.", color = Soft, fontSize = 12.sp)
+        SettingToggle("Voice responses", voice) {
+            voice = it
+            prefs.edit().putBoolean("voice_responses", it).apply()
+        }
+        SettingToggle("Camera analysis (off until explicitly enabled)", camera) {
+            camera = it
+            prefs.edit().putBoolean("camera_analysis", it).apply()
+        }
+        SettingToggle("Offline command mode", offline) {
+            offline = it
+            prefs.edit().putBoolean("offline_commands", it).apply()
+        }
+        Text("Settings are saved on this device. Camera permission is requested only when camera features are opened.", color = Soft, fontSize = 12.sp)
     }
 }
-
 @Composable
 private fun SettingToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(12.dp),
