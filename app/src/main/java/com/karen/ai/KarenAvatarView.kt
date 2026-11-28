@@ -69,7 +69,7 @@ class KarenAvatarView(context: Context) : LinearLayout(context) {
                     )
                 }
             } catch (error: Exception) {
-                post { status.text = "3D avatar could not load: \${error.message ?: "unknown error"}" }
+                post { status.text = "3D avatar could not load: ${error.message ?: "unknown error"}" }
             }
         }.start()
     }
