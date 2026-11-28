@@ -28,9 +28,6 @@ import androidx.core.content.ContextCompat
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -185,26 +182,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setStatus("Downloading hand-tracking model if needed...")
         cameraExecutor.execute {
             try {
-                val file = File(filesDir, "hand_landmarker.task")
-                if (!file.exists() || file.length() < 1_000_000L) {
-                    val temporary = File(filesDir, "hand_landmarker.task.download")
-                    temporary.delete()
-                    val connection = URL(HandGestureAnalyzer.MODEL_URL).openConnection() as HttpURLConnection
-                    try {
-                        connection.connectTimeout = 15000
-                        connection.readTimeout = 45000
-                        if (connection.responseCode !in 200..299) throw java.io.IOException("Model download failed")
-                        connection.inputStream.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
-                    } finally {
-                        connection.disconnect()
-                    }
-                    if (temporary.length() < 1_000_000L) {
-                        temporary.delete()
-                        throw java.io.IOException("Downloaded model is incomplete")
-                    }
-                    file.delete()
-                    if (!temporary.renameTo(file)) throw java.io.IOException("Could not save hand model")
-                }
+                val file = HandModelRepository.ensureModel(this)
                 val base = BaseOptions.builder().setModelAssetBuffer(directBuffer(file.readBytes())).build()
                 val options = HandLandmarker.HandLandmarkerOptions.builder().setBaseOptions(base).setRunningMode(RunningMode.VIDEO)
                     .setNumHands(1).setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.55f)

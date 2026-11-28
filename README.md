@@ -20,6 +20,8 @@ KAREN is a native Android personal-assistant project. It is being developed for 
 - Text-to-speech responses.
 - Camera frames are processed in memory and are not saved by this app.
 
+- Hand model downloads use the official MediaPipe URL with GitHub and Hugging Face mirrors as fallbacks. Downloads use a fresh full GET and are accepted only after exact-size and SHA-256 verification; partial or corrupt cached files are discarded.
+
 ## Important platform and security limits
 
 - The in-app camera preview runs only while KAREN is open. For phone-wide gestures, the user can explicitly start the separate camera foreground service while KAREN is visible; it keeps the front camera active across other apps and displays a persistent notification with a Stop action. Android 14+ requires the camera permission and foreground-service eligibility; force-stop, battery policies, device restrictions, or another app using the camera can interrupt it. Pinch triggers a center-screen tap by default. Custom pose training averages a short burst of frames; matching can still be sensitive to hand orientation, camera angle, and individual hand movement, so test and retrain on-device if needed.
