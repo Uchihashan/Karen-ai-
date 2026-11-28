@@ -59,7 +59,8 @@ fun HandGestureScreen() {
             status = "Could not download hand model. Connect to internet and reopen this screen."
         } else {
             runCatching {
-                val base = BaseOptions.builder().setModelAssetPath(model.absolutePath).build()
+                val modelBuffer = java.nio.ByteBuffer.allocateDirect(model.length().toInt()).apply { put(model.readBytes()); rewind() }
+                val base = BaseOptions.builder().setModelAssetBuffer(modelBuffer).build()
                 val options = HandLandmarker.HandLandmarkerOptions.builder()
                     .setBaseOptions(base)
                     .setRunningMode(RunningMode.LIVE_STREAM)
