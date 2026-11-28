@@ -7,6 +7,19 @@ import android.content.Context
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.hardware.display.DisplayManager
+import android.graphics.Bitmap
+import android.util.Base64
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.Bundle
 import android.os.Build
 import android.net.Uri
@@ -64,6 +77,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var previewAnalyzer: HandGestureAnalyzer? = null
     private var unlockedUntil = 0L
     private var pending = ""
+    private lateinit var providerStatus: TextView
+    private lateinit var screenPreview: ImageView
+    private var screenProjection: MediaProjection? = null
+    private var screenVirtualDisplay: android.hardware.display.VirtualDisplay? = null
+    private var screenImageReader: ImageReader? = null
+    private var latestScreenShotBase64: String? = null
+    private val screenHandler = Handler(Looper.getMainLooper())
+    private val screenCaptureExecutor = Executors.newSingleThreadExecutor()
+    private val screenCaptureBusy = AtomicBoolean(false)
+    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) beginScreenCapture(result.resultCode, result.data!!)
+        else setStatus("Screen sharing permission was not granted.")
+    }
     private val goodbyeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             stopTracking()
@@ -103,6 +129,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         loadAiHistory()
         buildUi()
         ContextCompat.registerReceiver(this, goodbyeReceiver, IntentFilter(KarenWakeService.ACTION_GOODBYE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        checkProviderStatus()
     }
 
     private fun buildUi() {
@@ -154,6 +181,26 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
         panel.addView(label("Current device commands use local phrase matching with Android speech recognition.", 12f))
+        panel.addView(label("AI PROVIDER CONNECTION", 20f))
+        providerStatus = label("Checking Gemini / OpenAI connection...")
+        panel.addView(providerStatus)
+        panel.addView(label("API keys stay securely in the KAREN AI Brain server's Render Environment. They are never stored in this Android app.", 12f))
+        panel.addView(button("Refresh AI connection status") { checkProviderStatus() })
+        panel.addView(label("SCREEN SHARE", 20f))
+        panel.addView(label("Share your screen only after Android permission. Stop sharing at any time. KAREN can analyze the latest captured screen when you ask.", 12f))
+        screenPreview = ImageView(this).apply {
+            visibility = View.GONE
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(-1, dp(240))
+        }
+        panel.addView(screenPreview)
+        panel.addView(button("Start screen sharing") { requestScreenShare() })
+        panel.addView(button("Stop screen sharing") { stopScreenShare() })
+        panel.addView(button("Ask KAREN to analyze shared screen") {
+            if (latestScreenShotBase64.isNullOrBlank()) setStatus("Start screen sharing first and wait for the screen preview.")
+            else { aiMessageInput.setText("இந்த screen-ல் என்ன இருக்கிறது? இதை analyze செய்து விளக்கவும்."); sendAiMessage() }
+        })
         panel.addView(label("KAREN AI BRAIN CHAT", 20f))
         panel.addView(label("Gemini first, OpenAI fallback. Recent chat history stays on this phone. Add the private access token supplied by the app owner.", 12f))
         aiTokenInput = EditText(this).apply {
@@ -507,7 +554,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun sendAiMessage() {
         val message = aiMessageInput.text.toString().trim()
-        if (message.isEmpty()) { setStatus("முதலில் உங்கள் கேள்வியை எழுதுங்கள்."); return }
+        val screenshot = latestScreenShotBase64
+        if (message.isEmpty() && screenshot.isNullOrBlank()) { setStatus("முதலில் உங்கள் கேள்வியை எழுதுங்கள் அல்லது screen share செய்யுங்கள்."); return }
         val token = KarenSecurity.getAppToken(this)
         if (token.isBlank()) { setStatus("முதலில் private AI access token-ஐ save செய்யுங்கள்."); return }
         aiHistory.add(JSONObject().put("role", "user").put("content", message))
@@ -529,7 +577,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 val messages = JSONArray()
                 aiHistory.forEach { messages.put(JSONObject().put("role", it.getString("role")).put("content", it.getString("content"))) }
-                val payload = JSONObject().put("messages", messages).toString()
+                val payloadObject = JSONObject().put("messages", messages)
+                if (!screenshot.isNullOrBlank()) payloadObject.put("screenshotBase64", screenshot)
+                val payload = payloadObject.toString()
                 connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -545,6 +595,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     renderAiHistory()
                     aiMessageInput.isEnabled = true
                     aiMessageInput.text.clear()
+                    if (!screenshot.isNullOrBlank()) latestScreenShotBase64 = null
                     setStatus("KAREN replied via " + data.optString("provider", "AI") + ".")
                     speak(answer)
                 }
