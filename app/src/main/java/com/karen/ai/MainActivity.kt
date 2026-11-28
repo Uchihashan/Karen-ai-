@@ -91,7 +91,7 @@ private fun KarenApp() {
                     KarenPage.SETTINGS -> SettingsPage()
                     KarenPage.OFFLINE -> OfflinePage()
                     KarenPage.FACE -> FaceAnalysisScreen()
-                    KarenPage.HANDS -> PermissionFeaturePage(Manifest.permission.CAMERA, "Hand and finger tracking", "Camera permission is required. Hand landmark recognition will drive the avatar and gesture commands.")
+                    KarenPage.HANDS -> HandGestureScreen()
                     KarenPage.AVATAR -> AvatarPage()
                 }
             }
