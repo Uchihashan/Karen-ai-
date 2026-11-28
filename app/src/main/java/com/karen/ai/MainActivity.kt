@@ -33,6 +33,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentLinkedDeque
 
@@ -46,6 +48,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private lateinit var currentPassphrase: EditText
     private lateinit var customGestureName: EditText
     private val cameraExecutor = Executors.newSingleThreadExecutor()
+    private val aiExecutor = Executors.newSingleThreadExecutor()
+    private val aiHistory = mutableListOf<JSONObject>()
+    private lateinit var aiTokenInput: EditText
+    private lateinit var aiMessageInput: EditText
+    private lateinit var aiConversation: TextView
+    private val aiApiBaseUrl = "https://karen-ai-brain.onrender.com"
     private var provider: ProcessCameraProvider? = null
     private var tracker: HandLandmarker? = null
     private var recognizer: SpeechRecognizer? = null
@@ -92,6 +100,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
+        loadAiHistory()
         buildUi()
         ContextCompat.registerReceiver(this, goodbyeReceiver, IntentFilter(KarenWakeService.ACTION_GOODBYE), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -144,7 +153,31 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         language.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Tamil (Sri Lanka)", "Tamil (India)", "English / Tanglish"))
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
-        panel.addView(label("Current device commands use local phrase matching with Android speech recognition. A generative AI model/API is not connected yet.", 12f))
+        panel.addView(label("Current device commands use local phrase matching with Android speech recognition.", 12f))
+        panel.addView(label("KAREN AI BRAIN CHAT", 20f))
+        panel.addView(label("Gemini first, OpenAI fallback. Recent chat history stays on this phone. Add the private access token supplied by the app owner.", 12f))
+        aiTokenInput = EditText(this).apply {
+            hint = "Private KAREN AI access token"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+        }
+        panel.addView(aiTokenInput)
+        panel.addView(button("Save private AI access token") {
+            val token = aiTokenInput.text.toString().trim()
+            if (token.length < 24) setStatus("AI access token must be at least 24 characters.")
+            else { KarenSecurity.saveAppToken(this, token); aiTokenInput.text.clear(); setStatus("AI access token encrypted and saved on this phone.") }
+        })
+        panel.addView(button("Clear AI access token") { KarenSecurity.clearAppToken(this); aiTokenInput.text.clear(); setStatus("AI access token cleared.") })
+        aiConversation = label("KAREN: வணக்கம்! என்ன உதவி வேண்டும்?")
+        panel.addView(aiConversation)
+        aiMessageInput = EditText(this).apply {
+            hint = "Ask KAREN in Tamil, Tanglish, or English..."
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            minLines = 2; maxLines = 4
+        }
+        panel.addView(aiMessageInput)
+        panel.addView(button("Send to KAREN AI") { sendAiMessage() })
         panel.addView(button("Enable Hello Karen wake listening") { askWakeListening() })
         panel.addView(button("Stop wake listening") { stopWakeListening() })
         panel.addView(label("Wake listening repeatedly uses Android SpeechRecognizer, not a dedicated low-power wake-word chip/model. Battery and offline support vary; the provider may process audio online. A persistent notification stays visible while listening.", 12f))
@@ -439,6 +472,86 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         else perform(action, false)
     }
 
+    private fun loadAiHistory() {
+        aiHistory.clear()
+        try {
+            val saved = JSONArray(prefs().getString("ai_chat_history", "[]") ?: "[]")
+            for (i in 0 until saved.length()) {
+                val item = saved.getJSONObject(i)
+                if (item.optString("role") == "user" || item.optString("role") == "assistant") {
+                    aiHistory.add(JSONObject().put("role", item.getString("role")).put("content", item.getString("content")))
+                }
+            }
+        } catch (_: Exception) { aiHistory.clear() }
+        while (aiHistory.size > 12) aiHistory.removeAt(0)
+    }
+
+    private fun saveAiHistory() {
+        val array = JSONArray()
+        aiHistory.forEach { array.put(it) }
+        prefs().edit().putString("ai_chat_history", array.toString()).apply()
+    }
+
+    private fun renderAiHistory() {
+        if (!::aiConversation.isInitialized) return
+        aiConversation.text = if (aiHistory.isEmpty()) "KAREN: வணக்கம்! என்ன உதவி வேண்டும்?" else aiHistory.joinToString("\n\n") {
+            val who = if (it.optString("role") == "user") "நீங்கள்" else "KAREN"
+            who + ": " + it.optString("content")
+        }
+    }
+
+    private fun sendAiMessage() {
+        val message = aiMessageInput.text.toString().trim()
+        if (message.isEmpty()) { setStatus("முதலில் உங்கள் கேள்வியை எழுதுங்கள்."); return }
+        val token = KarenSecurity.getAppToken(this)
+        if (token.isBlank()) { setStatus("முதலில் private AI access token-ஐ save செய்யுங்கள்."); return }
+        aiHistory.add(JSONObject().put("role", "user").put("content", message))
+        while (aiHistory.size > 12) aiHistory.removeAt(0)
+        saveAiHistory()
+        renderAiHistory()
+        aiMessageInput.isEnabled = false
+        setStatus("KAREN யோசிக்கிறது...")
+        aiExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$aiApiBaseUrl/v1/chat").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15000
+                    readTimeout = 40000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("x-karen-token", token)
+                }
+                val messages = JSONArray()
+                aiHistory.forEach { messages.put(JSONObject().put("role", it.getString("role")).put("content", it.getString("content"))) }
+                val payload = JSONObject().put("messages", messages).toString()
+                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val data = JSONObject(body)
+                if (code !in 200..299) throw java.io.IOException(data.optString("error", "AI request failed (HTTP " + code + ")"))
+                val answer = data.optString("reply").trim()
+                if (answer.isBlank()) throw java.io.IOException("KAREN received an empty reply.")
+                runOnUiThread {
+                    aiHistory.add(JSONObject().put("role", "assistant").put("content", answer))
+                    while (aiHistory.size > 12) aiHistory.removeAt(0)
+                    saveAiHistory()
+                    renderAiHistory()
+                    aiMessageInput.isEnabled = true
+                    aiMessageInput.text.clear()
+                    setStatus("KAREN replied via " + data.optString("provider", "AI") + ".")
+                    speak(answer)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    aiMessageInput.isEnabled = true
+                    setStatus("AI connection failed: " + (e.message ?: "check internet and token"))
+                }
+            } finally { connection?.disconnect() }
+        }
+    }
+
     private fun perform(action: String, gesture: Boolean) {
         val service = KarenAccessibilityService.instance
         val success = when (action) {
@@ -510,7 +623,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onPause() { super.onPause(); if (active) stopTracking() }
     override fun onDestroy() {
         unregisterReceiver(goodbyeReceiver)
-        provider?.unbindAll(); tracker?.close(); recognizer?.destroy(); tts?.shutdown(); cameraExecutor.shutdown()
+        provider?.unbindAll(); tracker?.close(); recognizer?.destroy(); tts?.shutdown(); cameraExecutor.shutdown(); aiExecutor.shutdownNow()
         super.onDestroy()
     }
 }
