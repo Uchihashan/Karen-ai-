@@ -149,6 +149,7 @@ class KarenGestureService : LifecycleService() {
         when (action) {
             "BACK" -> service?.goBack()
             "HOME" -> service?.goHome()
+            "RECENTS" -> service?.showRecentApps()
             "SCROLL_UP" -> service?.scroll(false)
             "SCROLL_DOWN" -> service?.scroll(true)
             "TAP_CENTER" -> service?.tapCenter()
