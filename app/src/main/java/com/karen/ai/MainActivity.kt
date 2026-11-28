@@ -7,6 +7,19 @@ import android.content.Context
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.hardware.display.DisplayManager
+import android.graphics.Bitmap
+import android.util.Base64
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.Bundle
 import android.os.Build
 import android.net.Uri
@@ -64,6 +77,20 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var previewAnalyzer: HandGestureAnalyzer? = null
     private var unlockedUntil = 0L
     private var pending = ""
+    private lateinit var providerStatus: TextView
+    private lateinit var screenPreview: ImageView
+    private var screenProjection: MediaProjection? = null
+    private var screenVirtualDisplay: android.hardware.display.VirtualDisplay? = null
+    private var screenImageReader: ImageReader? = null
+    private var latestScreenShotBase64: String? = null
+    private val screenHandler = Handler(Looper.getMainLooper())
+    private val screenCaptureExecutor = Executors.newSingleThreadExecutor()
+    private val screenCaptureBusy = AtomicBoolean(false)
+    private var lastScreenFrameAt = 0L
+    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) beginScreenCapture(result.resultCode, result.data!!)
+        else setStatus("Screen sharing permission was not granted.")
+    }
     private val goodbyeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             stopTracking()
@@ -103,6 +130,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         loadAiHistory()
         buildUi()
         ContextCompat.registerReceiver(this, goodbyeReceiver, IntentFilter(KarenWakeService.ACTION_GOODBYE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        checkProviderStatus()
     }
 
     private fun buildUi() {
@@ -154,6 +182,29 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         panel.addView(language)
         panel.addView(button("Speak a command") { askMicrophone() })
         panel.addView(label("Current device commands use local phrase matching with Android speech recognition.", 12f))
+        panel.addView(label("AI PROVIDER CONNECTION", 20f))
+        providerStatus = label("Checking Gemini / OpenAI connection...")
+        panel.addView(providerStatus)
+        panel.addView(label("API keys stay securely in the KAREN AI Brain server's Render Environment. They are never stored in this Android app.", 12f))
+        panel.addView(button("Refresh AI connection status") { checkProviderStatus() })
+        panel.addView(button("Manage Gemini / OpenAI API keys on Render") {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.render.com/web/srv-dc560rui0phs73chmicg")))
+        })
+        panel.addView(label("SCREEN SHARE", 20f))
+        panel.addView(label("Share your screen only after Android permission. Stop sharing at any time. KAREN can analyze the latest captured screen when you ask.", 12f))
+        screenPreview = ImageView(this).apply {
+            visibility = View.GONE
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(-1, dp(240))
+        }
+        panel.addView(screenPreview)
+        panel.addView(button("Start screen sharing") { requestScreenShare() })
+        panel.addView(button("Stop screen sharing") { stopScreenShare() })
+        panel.addView(button("Ask KAREN to analyze shared screen") {
+            if (latestScreenShotBase64.isNullOrBlank()) setStatus("Start screen sharing first and wait for the screen preview.")
+            else { aiMessageInput.setText("இந்த screen-ல் என்ன இருக்கிறது? இதை analyze செய்து விளக்கவும்."); sendAiMessage() }
+        })
         panel.addView(label("KAREN AI BRAIN CHAT", 20f))
         panel.addView(label("Gemini first, OpenAI fallback. Recent chat history stays on this phone. Add the private access token supplied by the app owner.", 12f))
         aiTokenInput = EditText(this).apply {
@@ -507,7 +558,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun sendAiMessage() {
         val message = aiMessageInput.text.toString().trim()
-        if (message.isEmpty()) { setStatus("முதலில் உங்கள் கேள்வியை எழுதுங்கள்."); return }
+        val screenshot = latestScreenShotBase64
+        if (message.isEmpty() && screenshot.isNullOrBlank()) { setStatus("முதலில் உங்கள் கேள்வியை எழுதுங்கள் அல்லது screen share செய்யுங்கள்."); return }
         val token = KarenSecurity.getAppToken(this)
         if (token.isBlank()) { setStatus("முதலில் private AI access token-ஐ save செய்யுங்கள்."); return }
         aiHistory.add(JSONObject().put("role", "user").put("content", message))
@@ -529,7 +581,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 val messages = JSONArray()
                 aiHistory.forEach { messages.put(JSONObject().put("role", it.getString("role")).put("content", it.getString("content"))) }
-                val payload = JSONObject().put("messages", messages).toString()
+                val payloadObject = JSONObject().put("messages", messages)
+                if (!screenshot.isNullOrBlank()) payloadObject.put("screenshotBase64", screenshot)
+                val payload = payloadObject.toString()
                 connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -545,6 +599,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     renderAiHistory()
                     aiMessageInput.isEnabled = true
                     aiMessageInput.text.clear()
+                    if (!screenshot.isNullOrBlank()) latestScreenShotBase64 = null
                     setStatus("KAREN replied via " + data.optString("provider", "AI") + ".")
                     speak(answer)
                 }
@@ -555,6 +610,151 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
             } finally { connection?.disconnect() }
         }
+    }
+
+    private fun checkProviderStatus() {
+        providerStatus.text = "Checking KAREN AI Brain..."
+        aiExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$aiApiBaseUrl/health").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    requestMethod = "GET"
+                }
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (code !in 200..299) throw java.io.IOException("Health check HTTP " + code)
+                val data = JSONObject(body)
+                val providers = data.optJSONObject("providers") ?: JSONObject()
+                val gemini = providers.optBoolean("geminiConfigured")
+                val openai = providers.optBoolean("openaiConfigured")
+                runOnUiThread {
+                    providerStatus.text = "Brain: " + (if (data.optBoolean("ok")) "Online" else "Unavailable") +
+                        "\nGemini key: " + (if (gemini) "Configured" else "Missing") +
+                        "\nOpenAI key: " + (if (openai) "Configured" else "Missing")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { providerStatus.text = "KAREN AI Brain: Connection failed (" + (e.message ?: "check internet") + ")." }
+            } finally { connection?.disconnect() }
+        }
+    }
+
+    private fun requestScreenShare() {
+        if (screenProjection != null) {
+            setStatus("Screen sharing is already active.")
+            return
+        }
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    private fun beginScreenCapture(resultCode: Int, data: Intent) {
+        try {
+            val serviceIntent = Intent(this, KarenScreenShareService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, serviceIntent)
+            else startService(serviceIntent)
+            screenHandler.postDelayed({
+                try {
+                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    val projection = manager.getMediaProjection(resultCode, data)
+                    screenProjection = projection
+                    projection.registerCallback(object : MediaProjection.Callback() {
+                        override fun onStop() {
+                            runOnUiThread { stopScreenShare() }
+                        }
+                    }, screenHandler)
+                    val metrics = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+                    val width = metrics.widthPixels.coerceAtMost(1600)
+                    val height = (metrics.heightPixels * width.toFloat() / metrics.widthPixels).toInt()
+                    val reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+                    screenImageReader = reader
+                    reader.setOnImageAvailableListener({ source ->
+                        val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastScreenFrameAt < 1200L) { image.close(); return@setOnImageAvailableListener }
+                        lastScreenFrameAt = now
+                        if (!screenCaptureBusy.compareAndSet(false, true)) {
+                            image.close()
+                            return@setOnImageAvailableListener
+                        }
+                        screenCaptureExecutor.execute {
+                            try {
+                                val bitmap = imageToBitmap(image)
+                                val scaled = if (bitmap.width > 1280) {
+                                    val newHeight = (bitmap.height * 1280f / bitmap.width).toInt()
+                                    Bitmap.createScaledBitmap(bitmap, 1280, newHeight, true)
+                                } else bitmap
+                                val output = ByteArrayOutputStream()
+                                scaled.compress(Bitmap.CompressFormat.JPEG, 62, output)
+                                val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                                runOnUiThread {
+                                    if (screenProjection != null) {
+                                        latestScreenShotBase64 = encoded
+                                        screenPreview.setImageBitmap(scaled)
+                                        screenPreview.visibility = View.VISIBLE
+                                    }
+                                }
+                                if (scaled !== bitmap) bitmap.recycle()
+                            } catch (_: Exception) {
+                            } finally {
+                                image.close()
+                                screenCaptureBusy.set(false)
+                            }
+                        }
+                    }, screenHandler)
+                    screenVirtualDisplay = projection.createVirtualDisplay(
+                        "KAREN-ScreenShare", width, height, metrics.densityDpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                        reader.surface, null, screenHandler
+                    )
+                    setStatus("Screen sharing is ON. Android displays its screen-capture indicator.")
+                } catch (e: Exception) {
+                    stopScreenShare()
+                    setStatus("Could not start screen sharing: " + (e.message ?: "permission or device restriction"))
+                }
+            }, 350)
+        } catch (e: Exception) {
+            stopScreenShare()
+            setStatus("Screen sharing failed: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap {
+        val plane = image.planes[0]
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * image.width
+        val padded = Bitmap.createBitmap(
+            image.width + rowPadding / pixelStride,
+            image.height,
+            Bitmap.Config.ARGB_8888
+        )
+        padded.copyPixelsFromBuffer(plane.buffer)
+        val cropped = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+        padded.recycle()
+        return cropped
+    }
+
+    private fun stopScreenShare() {
+        screenVirtualDisplay?.release()
+        screenVirtualDisplay = null
+        screenImageReader?.setOnImageAvailableListener(null, null)
+        screenImageReader?.close()
+        screenImageReader = null
+        val projection = screenProjection
+        screenProjection = null
+        try { projection?.stop() } catch (_: Exception) {}
+        latestScreenShotBase64 = null
+        if (::screenPreview.isInitialized) {
+            screenPreview.setImageDrawable(null)
+            screenPreview.visibility = View.GONE
+        }
+        stopService(Intent(this, KarenScreenShareService::class.java))
+        if (::status.isInitialized && !isFinishing) status.text = "Screen sharing stopped. No further screen frames are captured."
     }
 
     private fun perform(action: String, gesture: Boolean) {
