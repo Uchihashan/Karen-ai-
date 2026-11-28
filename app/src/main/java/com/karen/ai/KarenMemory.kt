@@ -41,4 +41,8 @@ class KarenMemory(context: Context) {
         }
         prefs.edit().putString("chat", json.toString()).apply()
     }
+    
+    fun clearChat() {
+        prefs.edit().putString("chat", "[]").apply()
+    }
 }
