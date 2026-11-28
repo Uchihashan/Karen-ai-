@@ -90,7 +90,7 @@ private fun KarenApp() {
                     KarenPage.APPS -> AppControlPage()
                     KarenPage.SETTINGS -> SettingsPage()
                     KarenPage.OFFLINE -> OfflinePage()
-                    KarenPage.FACE -> PermissionFeaturePage(Manifest.permission.CAMERA, "Camera and face analysis", "Camera permission is required. Face landmarks and emotion estimation are the next vision module.")
+                    KarenPage.FACE -> FaceAnalysisScreen()
                     KarenPage.HANDS -> PermissionFeaturePage(Manifest.permission.CAMERA, "Hand and finger tracking", "Camera permission is required. Hand landmark recognition will drive the avatar and gesture commands.")
                     KarenPage.AVATAR -> AvatarPage()
                 }
