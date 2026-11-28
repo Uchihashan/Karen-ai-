@@ -33,7 +33,7 @@ class KarenScreenShareService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
-    private var captureRequested = false
+    @Volatile private var captureRequested = false
     private var stopping = false
     private lateinit var captureThread: HandlerThread
     private lateinit var captureHandler: Handler
